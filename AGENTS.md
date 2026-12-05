@@ -1,7 +1,7 @@
 # Repository guidance
 
-MapLibre Compose wraps MapLibre for Kotlin Multiplatform. Native platforms use
-`maplibre-native-ffi`; the browser uses hand-written MapLibre GL JS bindings.
+MapLibre Compose wraps MapLibre for Kotlin Multiplatform. Every platform uses
+`maplibre-native-ffi`, which runs in WebAssembly with WebGL2 in the browser.
 
 ## Priorities
 
@@ -17,9 +17,9 @@ them, without anticipating every misuse, environment, or concurrent run. The
 demo also shows users how to call the library, so its library usage should be
 idiomatic.
 
-MapLibre behavior is whatever the pinned MapLibre GL JS submodule and
-`maplibre-native-ffi` release do. Answer questions about engine behavior from
-those sources.
+MapLibre behavior is whatever the pinned `maplibre-native-ffi` release does.
+Answer questions about engine behavior from its source and the MapLibre Native
+engine it builds.
 
 ## Development
 
@@ -52,8 +52,9 @@ neighboring tests; scratch checks used while working need not be committed.
 
 Choose platforms by what the change can break. Shared Kotlin and calls to
 existing FFI APIs can be validated on one platform, usually desktop; OS APIs,
-GPU backends, loading, and packaging need their own platforms. "Native" in this
-repository means the MapLibre Native backend used by desktop, Android, and iOS.
+GPU backends, loading, packaging, and the browser's single-threaded WebAssembly
+runtime need their own platforms. The `maplibreNativeMain` source set holds the
+code that desktop, Android, iOS, and macOS share and the browser doesn't.
 
 ### Test environment
 
@@ -96,7 +97,7 @@ native controls, and `demo-app/wearos` presents a map with Wear Compose
 controls.
 
 Launch the demo directly in a screen instead of tapping through the menu. Every
-launcher reads `route`, `camera`, and `extent`:
+launcher reads `route`, `camera`, `extent`, and `backend`:
 
 - `route`: `demo/<id>`, `benchmarks`, `benchmark/<id>`, `settings`, or
   `settings/<location|input|camera|rendering>`. A demo id is its name in
@@ -107,11 +108,15 @@ launcher reads `route`, `camera`, and `extent`:
 - `extent`: `WIDTHxHEIGHT` in dp, desktop and native macOS only. `400x800` is
   the compact bottom-sheet layout; `900x700` and `1200x800` are the medium and
   expanded sidebars.
+- `backend`: `metal`, `vulkan`, or `opengl`, the render backend the map starts
+  with; every launcher except the browser. Without it, the map uses the platform
+  default, and Android apps use the backend they were built with,
+  `-Pmaplibre.android.backend` (`opengl` unless set).
 
 `mise run demo:desktop`, `demo:desktop-nucleus`, and `demo:android` take them as
-`--route`, `--camera`, and `--extent` flags. Without the tasks: desktop and
-macOS binaries take `--route=<route>` and friends on the command line, Android
-reads string extras
+`--route`, `--camera`, `--extent`, and `--backend` flags. Without the tasks:
+desktop and macOS binaries take `--route=<route>` and friends on the command
+line, Android reads string extras
 (`adb shell am start -n org.maplibre.compose.demoapp/.MainActivity --es route demo/castello-plan`),
 iOS takes the same command-line form through `xcrun simctl launch`, and the
 browser reads the query string (`/?route=settings/input`).

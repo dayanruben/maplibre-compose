@@ -14,14 +14,13 @@ import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import org.maplibre.compose.camera.internal.CameraInputTarget
-import org.maplibre.compose.interaction.GestureAnchor
+import org.maplibre.compose.camera.internal.GestureInputTarget
 import org.maplibre.compose.interaction.KeyModifier
 import org.maplibre.compose.interaction.PointerButton
 import org.maplibre.spatialk.geojson.Position
 
 internal fun PointerEvent.gestureSample(
-  target: CameraInputTarget?,
+  target: GestureInputTarget?,
   density: Density,
   offset: androidx.compose.ui.geometry.Offset = changes.first().position,
   types: Set<PointerType> = changes.mapTo(mutableSetOf()) { it.type },
@@ -47,9 +46,6 @@ internal fun PointerEvent.gestureSample(
     },
   )
 }
-
-internal fun GestureAnchor.location(sample: GesturePointerSample): DpOffset? =
-  sample.screenOffset.takeIf { this == GestureAnchor.Input }
 
 internal data class GesturePointerSample(
   val uptimeMillis: Long,

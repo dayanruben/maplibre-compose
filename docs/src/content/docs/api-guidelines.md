@@ -89,7 +89,7 @@ class GeoJsonOptions
 
 class UiKitMapHost
 
-fun installMaplibreCompose()
+fun createMapRuntime()
 
 fun pi(): Expression<FloatValue>
 
@@ -104,7 +104,7 @@ enum class QuickZoomDirection {
 
 val pitch: Double // style spec term
 
-object LocationIndicatorDefaults
+object LocationPuckDefaults
 
 @Composable fun BasicCompassButton() // overlay
 

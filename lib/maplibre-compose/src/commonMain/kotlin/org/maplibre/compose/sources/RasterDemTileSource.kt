@@ -7,7 +7,6 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import org.maplibre.compose.style.RasterDemCapabilities
 import org.maplibre.compose.style.SourceDefinition
 import org.maplibre.compose.style.StyleMutationException
 
@@ -44,8 +43,8 @@ public class RasterDemTileSource : Source {
    * @param id Unique identifier for this source
    * @param tiles List of URIs pointing to tile images
    * @param from Initial tile settings. See [TileSetOptions]. [TileSetOptions.scheme] is a vector
-   *   and raster key; a raster-dem source has no `scheme` in the style spec. MapLibre Native still
-   *   honours TMS; adding such a source to a MapLibre GL JS map fails.
+   *   and raster key; a raster-dem source has no `scheme` in the style spec, but MapLibre Native
+   *   still honours TMS.
    * @param tileSize width and height (measured in points) of each tiled image in the raster tile
    *   source. Defaults to 512, the style spec default.
    * @param encoding How the tiles store elevation. Defaults to [RasterDemEncoding.Mapbox].
@@ -85,11 +84,7 @@ public class RasterDemTileSource : Source {
         options = tileSet.options,
         tileSize = tileSet.tileSize,
         decoding = tileSet.decoding,
-        capabilities =
-          RasterDemCapabilities(
-            supportsCustomDemEncoding = true,
-            supportsRasterDemScheme = true,
-          ),
+        includeScheme = true,
       )
   }
 
@@ -133,27 +128,21 @@ internal fun rasterDemSourceJson(
   options: TileSetOptions,
   tileSize: Int,
   decoding: RasterDemDecoding,
-  capabilities: RasterDemCapabilities,
+  includeScheme: Boolean,
 ): JsonObject {
-  if (!capabilities.supportsRasterDemScheme && options.scheme != TileScheme.Xyz) {
+  if (!includeScheme && options.scheme != TileScheme.Xyz) {
     throw StyleMutationException(
       "this engine has no scheme on a raster-dem source and reads only XYZ tiles; use " +
         "TileScheme.Xyz",
       null,
     )
   }
-  val includeScheme = capabilities.supportsRasterDemScheme
-  val custom = decoding.encoding == RasterDemEncoding.Custom
-  val customSupported = capabilities.supportsCustomDemEncoding
   return buildJsonObject {
     put("type", "raster-dem")
     putJsonArray("tiles") { tiles.forEach { add(it) } }
     put("tileSize", tileSize)
-    put(
-      "encoding",
-      if (custom && !customSupported) RasterDemEncoding.Mapbox.value else decoding.encoding.value,
-    )
-    if (custom && customSupported) {
+    put("encoding", decoding.encoding.value)
+    if (decoding.encoding == RasterDemEncoding.Custom) {
       put("redFactor", decoding.redFactor)
       put("greenFactor", decoding.greenFactor)
       put("blueFactor", decoding.blueFactor)

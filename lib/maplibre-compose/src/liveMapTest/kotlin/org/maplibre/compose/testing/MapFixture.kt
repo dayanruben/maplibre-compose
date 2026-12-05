@@ -10,7 +10,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import org.maplibre.compose.camera.internal.CameraInputTarget
+import org.maplibre.compose.interaction.internal.CameraComponent
 import org.maplibre.compose.map.DefaultStyleCompositionEvaluator
 import org.maplibre.compose.map.MapAdapter
 import org.maplibre.compose.map.MapEvent
@@ -25,8 +25,8 @@ import org.maplibre.compose.style.StyleBinding
 import org.maplibre.compose.util.MaplibreComposable
 
 /**
- * A real map session on whichever MapLibre this platform uses, driven frame by frame by the test.
- * Every wait suspends: in the browser the map runs on the thread the test is on.
+ * A real MapLibre Native map session, driven frame by frame by the test. Every wait suspends: in
+ * the browser the map runs on the thread the test is on.
  */
 internal interface MapFixture : AutoCloseable {
 
@@ -34,8 +34,6 @@ internal interface MapFixture : AutoCloseable {
 
   /** Public logical-map surface exercised by style-handle tests. */
   val state: MapState
-
-  val gestures: CameraInputTarget
 
   val style: StyleBinding?
 
@@ -156,13 +154,6 @@ internal suspend fun MapFixture.declare(
   state.styleAuthority.applyStyleRevision(session, checkNotNull(style), revision)
 }
 
-internal enum class MapLibreFlavor {
-  Native,
-  GlJs,
-}
-
-internal expect val mapLibreFlavor: MapLibreFlavor
-
 internal expect fun skipMapTest(reason: String): Nothing
 
 /** Skips the test where this platform's runtime has no offscreen snapshot backend. */
@@ -223,6 +214,11 @@ internal class RecordingMapCallbacks(
   override fun onGestureActive(map: MapAdapter, active: Boolean) {
     events += "gesture($active)"
     callbacks?.onGestureActive(map, active)
+  }
+
+  override fun onGestureMoved(map: MapAdapter, components: Set<CameraComponent>) {
+    events += "moved(${components.sorted().joinToString()})"
+    callbacks?.onGestureMoved(map, components)
   }
 
   override fun onViewportChanged(map: MapAdapter) {

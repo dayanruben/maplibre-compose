@@ -1,11 +1,9 @@
 package org.maplibre.compose.interaction.internal
 
-import kotlin.math.abs
-import kotlin.math.floor
-import kotlin.math.min
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
-import org.maplibre.compose.interaction.MomentumPlanner
+import org.maplibre.compose.camera.CubicBezier
 
 /** One part's release momentum. */
 internal data class Momentum(val enabled: Boolean, val decay: MomentumDecay)
@@ -26,19 +24,36 @@ internal sealed interface MomentumDecay {
     override val maxDistance: Double,
   ) : MomentumDecay
 
-  data class Ease(
-    val planner: MomentumPlanner,
+  /** An eased glide, as `mln_momentum_decay`'s curve model describes it. */
+  data class Curve(
+    val referenceSpeed: Double,
+    val duration: Duration,
+    val durationExponent: Double,
+    val easing: CubicBezier,
     override val minSpeed: Double,
+    val maxSpeed: Double,
     override val maxDistance: Double,
   ) : MomentumDecay
 }
 
 /**
- * The defaults that `mln_gesture_momentum` documents, so both engines glide the same. Android pans
- * ease along Android's own fling instead; see [PlatformPanDecay].
+ * The defaults that `mln_gesture_options` documents. Android pans ease along Android's own fling
+ * instead; see [PlatformPanDecay].
  */
 internal object MomentumDefaults {
   private val HalfLife = 140.milliseconds
+
+  /** Android's fling, as `mln_momentum_decay` documents its curve model's defaults. */
+  val AndroidFling =
+    MomentumDecay.Curve(
+      referenceSpeed = 1000.0,
+      duration = 555182.microseconds,
+      durationExponent = 0.7362676,
+      easing = CubicBezier(0.175, 0.5, 0.35, 1.0),
+      minSpeed = 50.0,
+      maxSpeed = 8000.0,
+      maxDistance = Double.POSITIVE_INFINITY,
+    )
 
   val PanFriction =
     MomentumDecay.Friction(HalfLife, 10.0, 200.0, 10_000.0, Double.POSITIVE_INFINITY)
@@ -67,27 +82,4 @@ internal data class Snapping(
   val offset: Double,
   val tolerance: Double,
   val duration: Duration,
-) {
-  /**
-   * The change that settles [value], or zero when it stays. A [circular] value, the bearing, has
-   * its targets within one turn from [offset] and takes the shorter way around to the nearest.
-   * Matches MapLibre Native's momentum snap.
-   */
-  fun delta(value: Double, circular: Boolean): Double {
-    if (!(spacing > 0.0) || !value.isFinite()) return 0.0
-    val delta =
-      if (circular) {
-        val turn = value - offset - 360.0 * floor((value - offset) / 360.0)
-        val below = floor(turn / spacing) * spacing
-        val above = min(below + spacing, 360.0)
-        if (turn - below <= above - turn) below - turn else above - turn
-      } else {
-        offset + roundHalfAwayFromZero((value - offset) / spacing) * spacing - value
-      }
-    return if (abs(delta) <= tolerance) delta else 0.0
-  }
-}
-
-/** C++'s `std::round`, which Native's snap uses: halfway values round away from zero. */
-private fun roundHalfAwayFromZero(value: Double): Double =
-  if (value < 0.0) -floor(-value + 0.5) else floor(value + 0.5)
+)

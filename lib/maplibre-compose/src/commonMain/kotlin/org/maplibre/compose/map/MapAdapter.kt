@@ -18,6 +18,7 @@ import org.maplibre.compose.camera.Viewport
 import org.maplibre.compose.camera.internal.CameraCommandGuard
 import org.maplibre.compose.expressions.ast.CompiledExpression
 import org.maplibre.compose.expressions.value.BooleanValue
+import org.maplibre.compose.interaction.internal.CameraComponent
 import org.maplibre.compose.style.BaseStyle
 import org.maplibre.compose.style.StyleBinding
 import org.maplibre.compose.style.StyleSnapshot
@@ -194,16 +195,21 @@ internal interface MapAdapter {
 
     /**
      * Starts resolution of the style image [imageId] that the loaded style does not hold, and
-     * returns the resolution for an engine that awaits it before it treats the image as missing.
-     * Null means that nothing will supply the image.
+     * returns the resolution. Null means that nothing will supply the image.
      */
     fun resolveMissingImage(map: MapAdapter, imageId: String): Deferred<Unit>?
 
     /**
-     * Reports whether a gesture holds the camera. Neither engine emits this; the session's gesture
-     * token decides it.
+     * Reports whether a gesture holds the camera. MapLibre Native does not emit this; the session's
+     * gesture token decides it.
      */
     fun onGestureActive(map: MapAdapter, active: Boolean)
+
+    /**
+     * Reports the parts of the camera that the active gesture moved, as MapLibre Native's gesture
+     * recognizer reports them.
+     */
+    fun onGestureMoved(map: MapAdapter, components: Set<CameraComponent>)
 
     /** Reports a viewport the map adopted without a camera event, such as after a resize. */
     fun onViewportChanged(map: MapAdapter)
@@ -230,6 +236,8 @@ internal object EmptyMapAdapterCallbacks : MapAdapter.Callbacks {
   override fun resolveMissingImage(map: MapAdapter, imageId: String): Deferred<Unit>? = null
 
   override fun onGestureActive(map: MapAdapter, active: Boolean) = Unit
+
+  override fun onGestureMoved(map: MapAdapter, components: Set<CameraComponent>) = Unit
 
   override fun onViewportChanged(map: MapAdapter) = Unit
 
@@ -282,6 +290,10 @@ internal class MapStateCallbacks(
 
   override fun onGestureActive(map: MapAdapter, active: Boolean) {
     owner.attachmentAuthority.setGestureActive(map, active)
+  }
+
+  override fun onGestureMoved(map: MapAdapter, components: Set<CameraComponent>) {
+    owner.attachmentAuthority.gestureMoved(map, components)
   }
 
   override fun onViewportChanged(map: MapAdapter) {

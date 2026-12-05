@@ -1,11 +1,8 @@
 package org.maplibre.compose.interaction
 
 import androidx.compose.runtime.Immutable
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import org.maplibre.compose.interaction.internal.CameraConfiguration
 import org.maplibre.compose.interaction.internal.InteractionCallbacks
-import org.maplibre.compose.interaction.internal.requireNonnegativeFinite
 import org.maplibre.compose.util.formatToString
 
 /** Keeps configuration blocks scoped to their current input or camera component. */
@@ -14,17 +11,13 @@ import org.maplibre.compose.util.formatToString
 public annotation class MapInteractionDsl
 
 /**
- * Which camera movements are allowed, how they settle, and how the app responds to clicks.
- * Callbacks can update without restarting input. Changes to permissions or tuning cancel input in
- * progress.
- *
- * What gestures, scrolling, and keys do is set in [org.maplibre.compose.map.MapUiOptions], or in
- * [mapInput] for a map that a presentation shows.
+ * Which camera movements the user's gestures may make, how they settle, and how the app responds to
+ * clicks. MapLibre recognizes the gestures, so each one does the same thing on every map. Callbacks
+ * can update without restarting input. Changes to permissions or tuning cancel input in progress.
  */
 @Immutable
 public data class MapInteractions
 private constructor(
-  public val animationDuration: Duration = 300.milliseconds,
   internal val camera: CameraConfiguration,
   internal val callbacks: InteractionCallbacks,
 ) {
@@ -36,18 +29,14 @@ private constructor(
 
   private constructor(
     builder: Builder,
-  ) : this(
-    builder.animationDuration,
-    builder.cameraBuilder.build(),
-    builder.callbacksBuilder.build(),
-  )
+  ) : this(builder.cameraBuilder.build(), builder.callbacksBuilder.build())
 
   // Callbacks are functions, so only their presence is shown.
   override fun toString(): String =
     formatToString(
       "MapInteractions",
       "camera" to camera.settings,
-      "cameraStartCallbacks" to camera.onStart.keys,
+      "onGestureStart" to (camera.onGestureStart != null),
       "callbacks" to
         listOfNotNull(
           callbacks.click?.let { "click" },
@@ -55,16 +44,10 @@ private constructor(
           callbacks.doubleClick?.let { "doubleClick" },
           callbacks.longClick?.let { "longClick" },
         ),
-      "animationDuration" to animationDuration,
     )
-
-  init {
-    requireNonnegativeFinite(animationDuration, "animationDuration")
-  }
 
   @MapInteractionDsl
   public class Builder internal constructor(from: MapInteractions) {
-    public var animationDuration: Duration = from.animationDuration
     internal val cameraBuilder = CameraBuilder(from.camera)
     internal val callbacksBuilder = InteractionCallbacksBuilder(from.callbacks)
 

@@ -64,14 +64,10 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
-import org.maplibre.compose.camera.CameraMoveReason
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.expressions.dsl.const
-import org.maplibre.compose.interaction.CameraAction
 import org.maplibre.compose.interaction.ClickResult
 import org.maplibre.compose.interaction.MapInteractions
-import org.maplibre.compose.interaction.PointerButton
 import org.maplibre.compose.layers.BackgroundLayer
 import org.maplibre.compose.layers.Layer
 import org.maplibre.compose.layers.RasterLayer
@@ -269,25 +265,6 @@ class MlnFfiMapCompositionTest {
       assertFalse(mapFocused.load(), "a descendant drag focused the map")
       assertFalse(state.isEngaged, "a descendant drag engaged the map")
       assertEquals(0, taps)
-
-      // A completed map tap remains valid when the child claims a nearby second contact.
-      mainClock.autoAdvance = false
-      try {
-        performTouchInputOnUiThread(onNodeWithTag("map")) {
-          advanceEventTime(1_000)
-          down(point(150f, 150f))
-          up()
-          advanceEventTime(80)
-          down(point(150f, 150f))
-          repeat(10) { moveBy(point(4f, 0f)) }
-          up()
-        }
-        mainClock.advanceTimeBy(1_000)
-        waitUntil(timeoutMillis = 5_000) { taps == 1 }
-        assertEquals(before, state.cameraPosition)
-      } finally {
-        mainClock.autoAdvance = true
-      }
     }
   }
 
@@ -323,19 +300,27 @@ class MlnFfiMapCompositionTest {
           onAllNodesWithTag(MapLoadPlaceholderTag).fetchSemanticsNodes().isEmpty()
       }
       val before = state.cameraPosition
-      // Small steps cross the map's former component thresholds before host touch slop.
-      // Move both contacts in one event so pair motion does not include artificial pan/twist.
-      for (kind in 0..2) {
+      // Small steps cross the recognizer's axis thresholds before host touch slop. Kinds: pan,
+      // outward pinch, twist, inward pinch. Move both contacts in one event so pair motion does
+      // not include artificial pan/twist.
+      for (kind in 0..3) {
         pans = 0
         pinches = 0
         twists = 0
         performTouchInputOnUiThread(onNodeWithTag("map")) {
-          down(0, point(90f, 150f))
-          down(1, point(210f, 150f))
+          val startRadius = if (kind == 3) 120f else 60f
+          down(0, point(150f - startRadius, 150f))
+          down(1, point(150f + startRadius, 150f))
           repeat(40) { index ->
             val step = index + 1f
             val centerX = 150f + if (kind == 0) step else 0f
-            val radius = 60f + if (kind == 1) step else 0f
+            // The inward pinch starts wider, so that Compose's detector passes its slop.
+            val radius =
+              when (kind) {
+                1 -> 60f + step
+                3 -> 120f - step
+                else -> 60f
+              }
             val angle = if (kind == 2) step * 0.75f * kotlin.math.PI / 180.0 else 0.0
             val dx = (radius * cos(angle)).toFloat()
             val dy = (radius * sin(angle)).toFloat()
@@ -350,7 +335,8 @@ class MlnFfiMapCompositionTest {
         assertEquals(before, state.cameraPosition, "camera changed during transform $kind")
         when (kind) {
           0 -> assertTrue(pans > 0, "child received no pan")
-          1 -> assertTrue(pinches > 0, "child received no pinch")
+          1,
+          3 -> assertTrue(pinches > 0, "child received no pinch")
           2 -> assertTrue(twists > 0, "child received no twist")
         }
       }
@@ -397,89 +383,6 @@ class MlnFfiMapCompositionTest {
       assertEquals(0, disposed.load())
     }
   }
-
-  @Test
-  fun a_pitched_pan_continues_in_its_release_direction_without_changing_the_camera_pose() =
-    runFfiComposeUiTest {
-      withTestRuntime(runtimeOptions) { runtime ->
-        val start = CameraPosition(center = Position(0.0, 0.0), zoom = 12.0, pitch = 60.0)
-        val state = runtime.createMapState(baseStyle = BaseStyle.Empty, cameraPosition = start)
-        var configuration by mutableStateOf(MapInteractions.Standard)
-        var uiOptions by mutableStateOf(MapUiOptions.None)
-        var density = 1f
-        setFfiTestMapContent(runtimeOptions) {
-          density = LocalDensity.current.density
-          MaplibreMap(
-            modifier = Modifier.size(300.dp).testTag("pitched-fling-map"),
-            state = state,
-            interactions = configuration,
-            uiOptions = uiOptions,
-          )
-        }
-        waitUntil(timeoutMillis = RenderTimeoutMillis) {
-          state.style.loadState == StyleLoadState.Ready &&
-            state.currentMapAttachment?.viewport != null
-        }
-        val map = onNodeWithTag("pitched-fling-map")
-
-        fun pan(direction: Float, withFling: Boolean): Float {
-          runOnUiThread {
-            configuration = MapInteractions {
-              camera {
-                pan {
-                  momentum {
-                    enabled = withFling
-                    // A short glide: farther from the center, the tilt stretches its travel.
-                    friction { halfLife = 16.milliseconds }
-                  }
-                }
-              }
-            }
-            uiOptions =
-              MapUiOptions(MapUiOptions.None) {
-                bindings {
-                  drag {
-                    enabled = true
-                    mappings { on(button = PointerButton.Primary, action = CameraAction.Pan) }
-                  }
-                }
-              }
-            state.setCameraPosition(start)
-          }
-          waitUntil(timeoutMillis = RenderTimeoutMillis) {
-            val camera = state.cameraPosition
-            abs(camera.center.latitude) < 1e-8 &&
-              abs(camera.center.longitude) < 1e-8 &&
-              !state.isCameraMoving &&
-              state.cameraMoveReason == CameraMoveReason.Programmatic
-          }
-          performTouchInputOnUiThread(map) {
-            down(center)
-            repeat(4) { moveBy(Offset(0f, direction * 16f * density), delayMillis = 8) }
-            up()
-          }
-          waitUntil(timeoutMillis = RenderTimeoutMillis) {
-            state.cameraMoveReason == CameraMoveReason.Gesture && !state.isCameraMoving
-          }
-          val camera = state.cameraPosition
-          assertEquals(start.zoom, camera.zoom, 1e-6)
-          assertEquals(start.bearing, camera.bearing, 1e-6)
-          assertEquals(start.pitch, camera.pitch, 1e-6)
-          return checkNotNull(state.viewport?.screenLocationFromPosition(start.center)).y.value
-        }
-
-        for (direction in listOf(-1f, 1f)) {
-          val withoutMomentum = pan(direction, withFling = false)
-          val withMomentum = pan(direction, withFling = true)
-          val extraTravel = direction * (withMomentum - withoutMomentum)
-          assertTrue(
-            extraTravel > 5f,
-            "release added no travel in direction $direction: $extraTravel dp",
-          )
-          assertTrue(extraTravel < 150f, "pitched continuation jumped by $extraTravel dp")
-        }
-      }
-    }
 
   @Test
   fun map_state_renders_a_base_style_and_publishes_one_presentation() = runFfiComposeUiTest {
@@ -732,7 +635,7 @@ class MlnFfiMapCompositionTest {
     runFfiComposeUiTest {
       withTestRuntime(runtimeOptions) { runtime ->
         val state = runtime.createMapState(baseStyle = BaseStyle.Empty)
-        val backend = loadRuntimeBackends(null).single()
+        val backend = FfiTestPlatform.renderBackend
         val firstReveals = RecordingList<Boolean>()
         val canPresent = AtomicBoolean(false)
         var scale by mutableStateOf(1f)

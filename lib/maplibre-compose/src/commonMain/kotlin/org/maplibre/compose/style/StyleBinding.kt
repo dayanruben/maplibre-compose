@@ -212,51 +212,23 @@ internal interface StyleBinding {
    */
   fun setLight(light: JsonObject)
 
-  /** Returns true if this engine supports the style sky. */
-  val supportsSky: Boolean
-
-  /**
-   * @return null if the style sky sets no value for [name]. An engine without [supportsSky] reports
-   *   null.
-   */
+  /** @return null if the style sky sets no value for [name]. */
   suspend fun skyProperty(name: String): JsonElement?
 
   /**
    * Replaces the style sky. A property absent from [sky] returns to its spec default; a null [sky]
-   * removes the sky. An engine refusal leaves the previous sky in place. An engine without
-   * [supportsSky] logs a warning.
+   * removes the sky. An engine refusal leaves the previous sky in place.
    */
   fun setSky(sky: JsonObject?)
 
-  /** Returns true if this engine supports projections other than Mercator. */
-  val supportsProjection: Boolean
-
-  /**
-   * @return null if the style projection sets no value for [name]. An engine without
-   *   [supportsProjection] reports null.
-   */
+  /** @return null if the style projection sets no value for [name]. */
   suspend fun projectionProperty(name: String): JsonElement?
 
   /**
    * Replaces the style projection. A property absent from [projection] returns to its spec default.
-   * An engine refusal leaves the previous projection in place. An engine without
-   * [supportsProjection] logs a warning and keeps Mercator.
+   * An engine refusal leaves the previous projection in place.
    */
   fun setProjection(projection: JsonObject)
-
-  /**
-   * Returns the reason that this engine does not support a layer property.
-   *
-   * A null result means that the property is supported. A non-null result omits the property from
-   * writes and produces one warning for the layer.
-   */
-  fun unsupportedLayerPropertyReason(layerType: String, name: String): String? = null
-
-  /**
-   * Returns true if this engine decodes custom encoding factors for raster DEM sources. An
-   * unsupported custom encoding uses the Mapbox encoding.
-   */
-  val supportsCustomDemEncoding: Boolean
 
   /**
    * Returns true if this engine accepts `scheme` on a raster DEM source. The style spec omits it.
@@ -288,8 +260,7 @@ internal interface StyleBinding {
               options = definition.options,
               tileSize = definition.tileSize,
               decoding = definition.decoding,
-              capabilities =
-                RasterDemCapabilities(supportsCustomDemEncoding, supportsRasterDemScheme),
+              includeScheme = supportsRasterDemScheme,
             )
           } catch (error: StyleMutationException) {
             return rejectedStyleCommand(error)
@@ -360,10 +331,10 @@ internal interface StyleBinding {
     provider: GeometryTileProvider,
   ): StyleCommand
 
-  /** Requests new features for intersecting tiles. GL JS reloads the whole source. */
+  /** Requests new features for intersecting tiles. */
   fun invalidateCustomGeometrySourceBounds(sourceId: String, bounds: BoundingBox)
 
-  /** Requests new features for one tile. GL JS reloads the whole source. */
+  /** Requests new features for one tile. */
   fun invalidateCustomGeometrySourceTile(sourceId: String, tile: TileCoordinate)
 
   /**
@@ -376,10 +347,10 @@ internal interface StyleBinding {
     provider: VectorTileProvider,
   ): StyleCommand
 
-  /** Requests new data for intersecting tiles. GL JS reloads the whole source. */
+  /** Requests new data for intersecting tiles. */
   fun invalidateCustomVectorSourceBounds(sourceId: String, bounds: BoundingBox)
 
-  /** Requests new data for one tile. GL JS reloads the whole source. */
+  /** Requests new data for one tile. */
   fun invalidateCustomVectorSourceTile(sourceId: String, tile: TileCoordinate)
 
   /**
