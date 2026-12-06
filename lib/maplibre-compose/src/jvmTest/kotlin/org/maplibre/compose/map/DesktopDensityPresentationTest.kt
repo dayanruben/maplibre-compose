@@ -23,11 +23,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import org.maplibre.compose.camera.CameraPosition
-import org.maplibre.compose.expressions.dsl.const
-import org.maplibre.compose.layers.BackgroundLayer
-import org.maplibre.compose.mlnffi.FfiTestPlatform
-import org.maplibre.compose.mlnffi.runFfiComposeUiTest
-import org.maplibre.compose.mlnffi.setFfiTestMapContent
+import org.maplibre.compose.expression.dsl.const
+import org.maplibre.compose.layer.BackgroundLayer
+import org.maplibre.compose.map.internal.FfiTestPlatform
+import org.maplibre.compose.map.internal.runFfiComposeUiTest
+import org.maplibre.compose.map.internal.setFfiTestMapContent
 import org.maplibre.compose.style.BaseStyle
 
 @OptIn(ExperimentalTestApi::class)
@@ -72,7 +72,7 @@ class DesktopDensityPresentationTest {
               frames.get() > 0
           }
           val firstAttachment = requireNotNull(state.currentMapAttachment)
-          val session = firstAttachment.adapter as MlnFfiMapSession
+          val session = firstAttachment.session
           val firstEngine = requireNotNull(session.mapForTest)
           val beforeReplacement = frames.get()
           runOnIdle { density = Density(1f) }
@@ -84,7 +84,7 @@ class DesktopDensityPresentationTest {
               frames.get() > beforeReplacement
           }
           val replacement = requireNotNull(state.currentMapAttachment)
-          assertSame(session, replacement.adapter)
+          assertSame(session, replacement.session)
           val replacementEngine = requireNotNull(session.mapForTest)
           assertNotSame(firstEngine, replacementEngine)
           assertFalse(firstAttachment.isValid)
@@ -106,7 +106,7 @@ class DesktopDensityPresentationTest {
               frames.get() > beforeReturn
           }
           val returned = requireNotNull(state.currentMapAttachment)
-          assertSame(session, returned.adapter)
+          assertSame(session, returned.session)
           assertNotSame(firstEngine, session.mapForTest)
           assertNotSame(replacementEngine, session.mapForTest)
           assertFalse(replacement.isValid)

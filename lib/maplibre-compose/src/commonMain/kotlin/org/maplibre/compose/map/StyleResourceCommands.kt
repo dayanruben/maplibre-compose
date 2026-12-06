@@ -1,7 +1,8 @@
 package org.maplibre.compose.map
 
-import org.maplibre.compose.sources.MutableSourceHandle
-import org.maplibre.compose.sources.Source
+import org.maplibre.compose.logging.MapLog
+import org.maplibre.compose.source.MutableSourceHandle
+import org.maplibre.compose.source.Source
 import org.maplibre.compose.style.SourceDefinition
 import org.maplibre.compose.style.StyleBinding
 import org.maplibre.compose.style.StyleContents
@@ -10,6 +11,7 @@ import org.maplibre.compose.style.StyleImageDefinition
 import org.maplibre.compose.style.StyleMutationException
 import org.maplibre.compose.style.StyleSnapshot
 import org.maplibre.compose.style.onRejected
+import org.maplibre.compose.style.reportRejectedStyleWrite
 
 /**
  * Main-confined ownership of imperative resources. The engine runs submitted writes in order; a
@@ -114,7 +116,7 @@ internal class StyleResourceCommands(private val style: MapStyleState) {
     style.publish(binding)
     onRemoved()
     binding.removeSource(id).onRejected { error ->
-      binding.reportRejectedWrite("Source '$id'", null, error)
+      reportRejectedStyleWrite("Source '$id'", null, error)
       // A refused removal, such as for a source a layer still uses, keeps the source, which gets
       // its ownership back and a new handle. A pending addition with the ID will be rejected, and
       // the source comes back then.
@@ -169,7 +171,7 @@ internal class StyleResourceCommands(private val style: MapStyleState) {
       return
     binding.setImage(StyleImageDefinition(id, image.image, image.sdf, image.stretch)).onRejected {
       error ->
-      binding.reportRejectedWrite("Image '$id'", null, error)
+      reportRejectedStyleWrite("Image '$id'", null, error)
     }
     images[id] = true
     binding.identity.images.remove(id)
@@ -180,7 +182,11 @@ internal class StyleResourceCommands(private val style: MapStyleState) {
    * rejects the write. When it rejects every write submitted since the image was last settled, the
    * image gets back the handles and ownership it had before them.
    */
-  private fun writeImage(binding: StyleBinding, id: String, definition: StyleImageDefinition?) {
+  private fun writeImage(
+    binding: StyleBinding,
+    id: String,
+    definition: StyleImageDefinition?,
+  ) {
     val command = if (definition == null) binding.removeImage(id) else binding.setImage(definition)
     val pending =
       pendingImageWrites.getOrPut(id) {
@@ -196,7 +202,7 @@ internal class StyleResourceCommands(private val style: MapStyleState) {
         pending.latestAcceptedOwnership = ownership
       }
       if (write == pending.submitted - 1) pending.latestError = error
-      if (error is StyleMutationException) binding.reportRejectedWrite("Image '$id'", null, error)
+      if (error is StyleMutationException) reportRejectedStyleWrite("Image '$id'", null, error)
       if (++pending.completed < pending.submitted || pendingImageWrites[id] !== pending)
         return@invokeOnCompletion
       pendingImageWrites.remove(id)
@@ -214,8 +220,7 @@ internal class StyleResourceCommands(private val style: MapStyleState) {
   private fun readyBinding(target: String): StyleBinding? {
     style.owner.requireOpen()
     val binding = style.readyLoadedStyle()
-    if (binding == null)
-      style.owner.logger?.w { "Skipped the command to $target: no style is ready" }
+    if (binding == null) MapLog.w { "Skipped the command to $target: no style is ready" }
     return binding
   }
 

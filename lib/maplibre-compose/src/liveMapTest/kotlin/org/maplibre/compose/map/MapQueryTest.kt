@@ -20,13 +20,12 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.maplibre.compose.camera.CameraPosition
-import org.maplibre.compose.expressions.dsl.Feature
-import org.maplibre.compose.expressions.dsl.const
-import org.maplibre.compose.expressions.dsl.eq
-import org.maplibre.compose.expressions.value.StringValue
-import org.maplibre.compose.layers.LocationPuckLayer
+import org.maplibre.compose.expression.dsl.Feature
+import org.maplibre.compose.expression.dsl.const
+import org.maplibre.compose.expression.dsl.eq
+import org.maplibre.compose.expression.value.StringValue
+import org.maplibre.compose.layer.LocationPuckLayer
 import org.maplibre.compose.style.BaseStyle
-import org.maplibre.compose.style.LayerPropertyKind
 import org.maplibre.compose.testing.MapFixture
 import org.maplibre.compose.testing.MapTestResult
 import org.maplibre.compose.testing.createMapFixture
@@ -312,7 +311,6 @@ class MapQueryTest {
           "indicator",
           "visibility",
           JsonPrimitive("none"),
-          LayerPropertyKind.Layout,
         )
       }
       fixture.pumpUntil("hidden indicator") { indicatorHits().isEmpty() }
@@ -321,7 +319,6 @@ class MapQueryTest {
           "indicator",
           "visibility",
           JsonPrimitive("visible"),
-          LayerPropertyKind.Layout,
         )
       }
       fixture.pumpUntil("visible indicator") { indicatorHits().size == 1 }

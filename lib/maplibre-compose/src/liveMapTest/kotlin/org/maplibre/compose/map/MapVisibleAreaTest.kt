@@ -8,12 +8,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.maplibre.compose.camera.CameraPosition
+import org.maplibre.compose.camera.VisibleBounds
+import org.maplibre.compose.camera.VisibleRegion
 import org.maplibre.compose.style.BaseStyle
 import org.maplibre.compose.testing.MapTestResult
 import org.maplibre.compose.testing.createMapFixture
 import org.maplibre.compose.testing.runMapTest
-import org.maplibre.compose.util.VisibleBounds
-import org.maplibre.compose.util.VisibleRegion
 import org.maplibre.spatialk.geojson.Position
 
 /**
@@ -157,7 +157,7 @@ class MapVisibleAreaTest {
      * Camera, bounding box, and region update together after native applies a position. Wait for a
      * zoomed-in box so the assertions read that snapshot rather than the startup viewport.
      */
-    fun MapAdapter.hasNativeCamera(camera: CameraPosition): Boolean {
+    fun MapSession.hasNativeCamera(camera: CameraPosition): Boolean {
       if (abs(getCameraPosition().zoom - camera.zoom) >= 0.01) return false
       if (abs(getCameraPosition().bearing - camera.bearing) >= 0.01) return false
       val box = getViewport()?.visibleBounds ?: return false

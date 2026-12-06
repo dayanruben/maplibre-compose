@@ -11,19 +11,21 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import org.maplibre.compose.DelicateMaplibreComposeApi
+import org.maplibre.compose.ExperimentalMaplibreComposeApi
+import org.maplibre.compose.MaplibreComposable
 import org.maplibre.compose.benchmark.*
 import org.maplibre.compose.camera.CameraAnimation
-import org.maplibre.compose.expressions.dsl.*
-import org.maplibre.compose.layers.Anchor
-import org.maplibre.compose.layers.CircleLayer
-import org.maplibre.compose.layers.LineLayer
+import org.maplibre.compose.expression.dsl.*
+import org.maplibre.compose.layer.Anchor
+import org.maplibre.compose.layer.CircleLayer
+import org.maplibre.compose.layer.LineLayer
 import org.maplibre.compose.map.*
-import org.maplibre.compose.sources.GeoJsonSource
-import org.maplibre.compose.sources.GeoJsonSourceHandle
-import org.maplibre.compose.sources.getBaseSource
-import org.maplibre.compose.sources.rememberGeoJsonSource
-import org.maplibre.compose.util.MaplibreComposable
-import org.maplibre.compose.util.PreparedImage
+import org.maplibre.compose.source.GeoJsonSource
+import org.maplibre.compose.source.GeoJsonSourceHandle
+import org.maplibre.compose.source.getBaseSource
+import org.maplibre.compose.source.rememberGeoJsonSource
+import org.maplibre.compose.style.PreparedImage
 
 /**
  * The Compose host of the shared workloads. Only this adapter knows whether a workload step is a
@@ -141,7 +143,7 @@ internal class ComposeBenchmarkDriver(private val resources: BenchmarkFixture) :
       scope.async(start = CoroutineStart.UNDISPATCHED) {
         state.events.first { event ->
           event is MapEvent.FrameRendered &&
-            event.stats?.mode == RenderStats.Mode.Full &&
+            event.stats.mode == RenderStats.Mode.Full &&
             state.style.loadState is StyleLoadState.Ready
         }
         sinceCreation()
@@ -308,11 +310,11 @@ internal class ComposeBenchmarkDriver(private val resources: BenchmarkFixture) :
           .filterIsInstance<MapEvent.FrameRendered>()
           .map { event ->
             FrameSample(
-              encodingMs = event.stats?.encodingTime?.inWholeMicroseconds?.div(1e3),
-              renderingMs = event.stats?.renderingTime?.inWholeMicroseconds?.div(1e3),
-              drawCalls = event.stats?.drawCallCount,
-              frameCount = event.stats?.frameCount,
-              mode = event.stats?.mode?.value?.lowercase(),
+              encodingMs = event.stats.encodingTime.inWholeMicroseconds.div(1e3),
+              renderingMs = event.stats.renderingTime.inWholeMicroseconds.div(1e3),
+              drawCalls = event.stats.drawCallCount,
+              frameCount = event.stats.frameCount,
+              mode = event.stats.mode.value.lowercase(),
             )
           }
           .collect(recorder::record)
@@ -340,7 +342,8 @@ internal suspend fun awaitSettled(state: MapState) {
             is MapEvent.SourceDataFailed -> throw event.cause
             MapEvent.Idle -> state.style.loadState is StyleLoadState.Ready
             is MapEvent.FrameRendered ->
-              event.stats?.let { it.mode == RenderStats.Mode.Full && !it.needsRepaint } == true &&
+              event.stats.mode == RenderStats.Mode.Full &&
+                !event.stats.needsRepaint &&
                 state.style.loadState is StyleLoadState.Ready
             else -> false
           }
@@ -353,4 +356,8 @@ internal suspend fun awaitSettled(state: MapState) {
   }
 }
 
-internal expect suspend fun benchmarkRequestRepaint(state: MapState)
+@OptIn(DelicateMaplibreComposeApi::class, ExperimentalMaplibreComposeApi::class)
+private suspend fun benchmarkRequestRepaint(state: MapState) {
+  // The command is ordered with the map's other work; wait for it outside the borrowed access.
+  state.withMapHandle { map.requestRepaint() }.await()
+}

@@ -1,5 +1,7 @@
 package org.maplibre.compose.map
 
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.DpSize
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -8,9 +10,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import org.maplibre.compose.camera.Viewport
-import org.maplibre.compose.logging.MapLog
-import org.maplibre.compose.util.VisibleBounds
-import org.maplibre.compose.util.VisibleRegion
+import org.maplibre.compose.camera.ViewportProjection
+import org.maplibre.compose.camera.VisibleBounds
+import org.maplibre.compose.camera.VisibleRegion
 import org.maplibre.spatialk.geojson.Position
 
 /**
@@ -28,22 +30,16 @@ internal fun TestScope.testMainDispatcher(): TestMainDispatcher =
 internal fun mapRuntimeForTest(
   physicalScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
   mainDispatcher: CoroutineDispatcher = TestMainDispatcher(),
-  createSnapshotterAdapter: () -> SnapshotterAdapter = ::unsupportedSnapshots,
-  styleEvaluator: StyleCompositionEvaluator = DefaultStyleCompositionEvaluator,
-  logger: MapLog? = null,
   closeResources: suspend () -> Unit = {},
 ): MapRuntime =
   MapRuntime(
-    mlnFfiRuntime = null,
+    engineRuntime = null,
     closeResources = closeResources,
-    logger = logger,
     physicalScope = physicalScope,
     mainDispatcher = mainDispatcher,
-    createSnapshotterAdapter = createSnapshotterAdapter,
-    styleEvaluator = styleEvaluator,
   )
 
-/** A viewport sized for [request], as a snapshotter adapter reports after applying the request. */
+/** A viewport sized and positioned as [request] describes, around a small fixed region. */
 internal fun viewportFor(request: MapSnapshotRequest): Viewport =
   Viewport(
     cameraPosition = request.cameraPosition,
@@ -58,3 +54,16 @@ internal fun viewportFor(request: MapSnapshotRequest): Viewport =
       ),
     metersPerDpAtCenter = 1.0,
   )
+
+/** A viewport of [size] that projects each position with [project]. */
+internal fun projectingViewport(size: DpSize, project: (Position) -> DpOffset?): Viewport =
+  viewportFor(MapSnapshotRequest(size))
+    .withProjection(
+      object : ViewportProjection {
+        override fun screenLocationFromPosition(position: Position): DpOffset? = project(position)
+
+        override fun positionFromScreenLocation(offset: DpOffset): Position? = null
+
+        override fun metersPerDpAtLatitude(latitude: Double): Double? = null
+      },
+    )

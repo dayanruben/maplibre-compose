@@ -12,15 +12,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.maplibre.compose.expressions.ast.ExpressionContext
-import org.maplibre.compose.expressions.ast.compile
-import org.maplibre.compose.expressions.dsl.asBoolean
-import org.maplibre.compose.expressions.dsl.const
-import org.maplibre.compose.expressions.dsl.convertToColor
-import org.maplibre.compose.expressions.dsl.globalState
-import org.maplibre.compose.layers.TestLayer
-import org.maplibre.compose.layers.asLayerProperty
-import org.maplibre.compose.sources.VectorSource
+import org.maplibre.compose.expression.dsl.asBoolean
+import org.maplibre.compose.expression.dsl.const
+import org.maplibre.compose.expression.dsl.convertToColor
+import org.maplibre.compose.expression.dsl.globalState
+import org.maplibre.compose.layer.TestLayer
+import org.maplibre.compose.layer.asLayerProperty
+import org.maplibre.compose.source.VectorSource
 import org.maplibre.compose.testing.MapTestResult
 import org.maplibre.compose.testing.RgbaPixel
 import org.maplibre.compose.testing.createMapFixture
@@ -75,16 +73,14 @@ class StyleGlobalStateTest {
       val binding = assertNotNull(fixture.style)
       val source = assertIs<VectorSource>(binding.baseSources["points"])
       val layer = TestLayer("circle", "circle", source)
-      layer.paint("circle-radius", (const(48.dp).compile(ExpressionContext.None)).asLayerProperty())
+      layer.paint("circle-radius", const(48.dp).asLayerProperty())
       layer.paint(
         "circle-color",
-        (globalState("color").convertToColor(const(Color.Red)).compile(ExpressionContext.None))
-          .asLayerProperty(),
+        globalState("color").convertToColor(const(Color.Red)).asLayerProperty(),
       )
       layer.root(
         "filter",
-        (globalState("show").asBoolean(const(true)).compile(ExpressionContext.None))
-          .asLayerProperty(),
+        globalState("show").asBoolean(const(true)).asLayerProperty(),
       )
       binding.install(layer)
       val state = fixture.state.style.globalState

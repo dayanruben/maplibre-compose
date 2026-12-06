@@ -1,7 +1,6 @@
 package org.maplibre.compose.camera.internal
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -9,12 +8,19 @@ import org.maplibre.compose.interaction.internal.CameraComponent
 import org.maplibre.compose.interaction.internal.CameraConfiguration
 import org.maplibre.compose.interaction.internal.CameraSettings
 import org.maplibre.compose.interaction.internal.GestureInputTarget
-import org.maplibre.compose.map.MapAdapter
 import org.maplibre.compose.map.MapAttachment
 import org.maplibre.compose.map.MapAttachmentChangedException
+import org.maplibre.compose.map.MapSession
 import org.maplibre.compose.map.MapState
 
-internal typealias CameraInputToken = CameraInputAuthority.Token
+/** One input's hold on the camera, from its admission until it completes or is taken over. */
+internal interface CameraInputToken {
+  /** Whether the input still holds the camera and may move it. */
+  val acceptsCommands: Boolean
+
+  /** Releases the camera at the end of the input. */
+  fun complete()
+}
 
 internal fun interface CameraCommandGuard {
   fun isValid(): Boolean
@@ -41,7 +47,7 @@ internal class CameraInputAuthority(private val owner: MapState) {
   private var commandRevision = 0L
   private var cameraGeneration = 0L
   private var inputGeneration = 0L
-  private var active: CameraInputToken? = null
+  private var active: Token? = null
   private val programmaticJobs = mutableSetOf<Job>()
   private var configuration = CameraConfiguration()
 
@@ -80,18 +86,18 @@ internal class CameraInputAuthority(private val owner: MapState) {
   }
 
   fun acquire(
-    adapter: MapAdapter,
+    session: MapSession,
     expectedInputGeneration: Long? = null,
   ): CameraInputToken {
     owner.lifecycle.requireMain()
     val attachment = owner.currentMapAttachment
-    val target = attachment?.adapter as? GestureInputTarget
+    val target = attachment?.session
     val ready =
       attachment != null &&
         owner.attachmentAuthority.isCurrent(attachment) &&
         attachment.viewport != null &&
         target?.isGestureReady == true &&
-        adapter === attachment.adapter &&
+        session === attachment.session &&
         (expectedInputGeneration == null || expectedInputGeneration == inputGeneration)
     val token = Token(attachment, target, ready)
     if (!ready) return token
@@ -169,21 +175,19 @@ internal class CameraInputAuthority(private val owner: MapState) {
     val attachment: MapAttachment?,
     private val target: GestureInputTarget?,
     ready: Boolean,
-  ) {
+  ) : CameraInputToken {
     private var status = if (ready) Status.Open else Status.Cancelled
-    private val completion = CompletableDeferred<Unit>().also { if (!ready) it.complete(Unit) }
 
-    val acceptsCommands: Boolean
+    override val acceptsCommands: Boolean
       get() =
         active === this &&
           attachment?.let(owner.attachmentAuthority::isCurrent) == true &&
           target?.isGestureReady == true &&
           status == Status.Open
 
-    fun complete() {
+    override fun complete() {
       if (status != Status.Cancelled) status = Status.Completed
       if (active === this) active = null
-      completion.complete(Unit)
     }
 
     fun revoke() {

@@ -24,20 +24,19 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.maplibre.compose.expressions.ast.BitmapLiteral
-import org.maplibre.compose.expressions.ast.PainterLiteral
-import org.maplibre.compose.expressions.dsl.const
-import org.maplibre.compose.expressions.value.ImageValue
-import org.maplibre.compose.layers.Anchor
-import org.maplibre.compose.layers.LayerProperty
-import org.maplibre.compose.layers.TestLayer
-import org.maplibre.compose.layers.asLayerProperty
+import org.maplibre.compose.expression.ast.BitmapLiteral
+import org.maplibre.compose.expression.ast.PainterLiteral
+import org.maplibre.compose.expression.dsl.const
+import org.maplibre.compose.expression.value.ImageValue
+import org.maplibre.compose.layer.Anchor
+import org.maplibre.compose.layer.LayerProperty
+import org.maplibre.compose.layer.TestLayer
+import org.maplibre.compose.layer.asLayerProperty
 import org.maplibre.compose.map.FakeImageBitmap
 import org.maplibre.compose.map.ResolvedStyleImage
-import org.maplibre.compose.sources.GeoJsonData
-import org.maplibre.compose.sources.GeoJsonSource
-import org.maplibre.compose.sources.Source
-import org.maplibre.compose.util.PreparedImage
+import org.maplibre.compose.source.GeoJsonData
+import org.maplibre.compose.source.GeoJsonSource
+import org.maplibre.compose.source.Source
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StyleNodeImageTest {
@@ -48,7 +47,7 @@ class StyleNodeImageTest {
     val ready = CompletableDeferred<Unit>()
     val root =
       StyleNode(
-        RecordingStyleBinding(),
+        BaseStyleContext(),
         backgroundScope,
         prepareImage = { request ->
           if (request == replacement) ready.await()
@@ -104,7 +103,7 @@ class StyleNodeImageTest {
   fun inline_painter_completion_cannot_produce_a_partially_ready_revision() = runTest {
     val root =
       StyleNode(
-        RecordingStyleBinding(),
+        BaseStyleContext(),
         CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
         prepareImage = { content(1) },
       )
@@ -132,7 +131,7 @@ class StyleNodeImageTest {
     var cancelled = 0
     val root =
       StyleNode(
-        RecordingStyleBinding(),
+        BaseStyleContext(),
         backgroundScope,
         prepareImage = {
           started++
@@ -167,7 +166,7 @@ class StyleNodeImageTest {
     val bitmap = FakeImageBitmap(2, 1)
     val changes = Channel<Unit>(Channel.CONFLATED)
     val root =
-      StyleNode(RecordingStyleBinding(), backgroundScope, invalidated = { changes.trySend(Unit) })
+      StyleNode(BaseStyleContext(), backgroundScope, invalidated = { changes.trySend(Unit) })
     root.children +=
       imageLayer("bitmap", StyleImageRequest.Bitmap(BitmapLiteral.of(bitmap, false, null)))
     root.commit()
@@ -189,7 +188,7 @@ class StyleNodeImageTest {
 
   @Test
   fun painters_that_draw_identical_pixels_share_one_style_image() = runTest {
-    val root = StyleNode(RecordingStyleBinding(), backgroundScope, prepareImage = { content(1) })
+    val root = StyleNode(BaseStyleContext(), backgroundScope, prepareImage = { content(1) })
     root.children +=
       listOf(imageLayer("red", painter(Color.Red)), imageLayer("blue", painter(Color.Blue)))
     root.commit()
@@ -206,8 +205,7 @@ class StyleNodeImageTest {
     // A snapshotter fills one native style from a new StyleNode for each capture.
     val names =
       listOf(1, 2).map { width ->
-        val root =
-          StyleNode(RecordingStyleBinding(), backgroundScope, prepareImage = { content(width) })
+        val root = StyleNode(BaseStyleContext(), backgroundScope, prepareImage = { content(width) })
         root.children += imageLayer("pattern", painter(Color.Red))
         root.commit()
         runCurrent()
@@ -224,7 +222,7 @@ class StyleNodeImageTest {
     var invalidations = 0
     val root =
       StyleNode(
-        RecordingStyleBinding(),
+        BaseStyleContext(),
         backgroundScope,
         prepareImage = { request ->
           ready.await()

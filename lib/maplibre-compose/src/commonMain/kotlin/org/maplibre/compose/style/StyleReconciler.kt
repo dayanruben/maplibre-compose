@@ -4,8 +4,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonPrimitive
-import org.maplibre.compose.layers.Anchor
-import org.maplibre.compose.layers.LayerSummary
+import org.maplibre.compose.layer.Anchor
+import org.maplibre.compose.layer.LayerSummary
+import org.maplibre.compose.logging.MapLog
 
 /**
  * Reconciles complete desired revisions into one loaded base-style generation.
@@ -216,29 +217,11 @@ internal class StyleReconciler {
     rejected = false
   }
 
-  /** Resolves [anchor] against the base-style layers of the bound generation. */
-  private fun placement(anchor: Anchor, baseLayers: List<LayerSummary>): Placement =
-    when (anchor) {
-      is Anchor.Top -> Placement.Top
-      is Anchor.Bottom -> Placement.Bottom
-      is Anchor.Below ->
-        baseLayers.firstOrNull { anchor.predicate(it) }?.let { Placement.Below(it.id) }
-          ?: Placement.Top
-      is Anchor.Above -> {
-        val highest = baseLayers.indexOfLast { anchor.predicate(it) }
-        when {
-          highest < 0 -> Placement.Bottom
-          highest == baseLayers.lastIndex -> Placement.Top
-          else -> Placement.Below(baseLayers[highest + 1].id)
-        }
-      }
-    }
-
   private fun addSource(style: StyleBinding, definition: SourceDefinition) {
     // The engine would reject a second source with the ID, so the existing one is kept as it is.
     if (definition.id in style.contents.sources) {
       rejectedSources[definition.id] = definition
-      style.logger?.w {
+      MapLog.w {
         "Source '${definition.id}' was not added: the style already has a source with this ID"
       }
       return
@@ -257,7 +240,7 @@ internal class StyleReconciler {
       }
       rejectedSources[definition.id] = definition
       rejected = true
-      style.logger?.w(error) {
+      MapLog.w(error) {
         "Source '${definition.id}' was not added, and layers over it wait until its definition " +
           "changes: ${error.message}"
       }
@@ -268,7 +251,7 @@ internal class StyleReconciler {
     sources.remove(applied.id)
     val entry = style.contents.removeSource(applied.id)
     track(applied.remove()) { error ->
-      style.logger?.w(error) { "Source '${applied.id}' was not removed: ${error.message}" }
+      MapLog.w(error) { "Source '${applied.id}' was not removed: ${error.message}" }
       // The engine kept the source, such as for a layer added outside the style API. A pending
       // replacement with the same ID will be rejected, and the source is tracked again then.
       if (binding !== style || entry == null) return@track
@@ -292,7 +275,7 @@ internal class StyleReconciler {
     // The engine would reject a second layer with the ID, so the existing one is kept as it is.
     if (style.contents.hasLayer(definition.id)) {
       rejectedLayers[definition.id] = layerRejection(style, definition, before)
-      style.logger?.w {
+      MapLog.w {
         "Layer '${definition.id}' was not added: the style already has a layer with this ID"
       }
       return null
@@ -317,7 +300,7 @@ internal class StyleReconciler {
       if ((before.isNotEmpty() && !style.contents.hasLayer(before)) || !rejection.sourceExists) {
         return@track
       }
-      style.logger?.w(error) {
+      MapLog.w(error) {
         "${applied.installation.describe()} was not added, and stays out of the style until its " +
           "definition changes: ${error.message}. Layer JSON: ${definition.value}"
       }
@@ -361,7 +344,7 @@ internal class StyleReconciler {
       style.setImage(definition).onRejected { error ->
         if (binding !== style || images[id] !== definition) return@onRejected
         images[id] = null
-        style.reportRejectedWrite("Image '$id'", null, error)
+        reportRejectedStyleWrite("Image '$id'", null, error)
       }
     }
   }
@@ -399,7 +382,11 @@ internal class StyleReconciler {
     return getOrNull(index + 1).orEmpty()
   }
 
-  private fun layerRejection(style: StyleBinding, definition: LayerDefinition, before: String) =
+  private fun layerRejection(
+    style: StyleBinding,
+    definition: LayerDefinition,
+    before: String,
+  ) =
     LayerRejection(
       definition,
       before,
@@ -444,6 +431,28 @@ internal class StyleReconciler {
     data class Below(val layerId: String) : Placement
   }
 }
+
+/**
+ * Resolves [anchor] against [baseLayers], the base-style layers of one loaded generation in stack
+ * order.
+ */
+internal fun placement(anchor: Anchor, baseLayers: List<LayerSummary>): StyleReconciler.Placement =
+  when (anchor) {
+    is Anchor.Top -> StyleReconciler.Placement.Top
+    is Anchor.Bottom -> StyleReconciler.Placement.Bottom
+    is Anchor.Below ->
+      baseLayers
+        .firstOrNull { anchor.predicate(it) }
+        ?.let { StyleReconciler.Placement.Below(it.id) } ?: StyleReconciler.Placement.Top
+    is Anchor.Above -> {
+      val highest = baseLayers.indexOfLast { anchor.predicate(it) }
+      when {
+        highest < 0 -> StyleReconciler.Placement.Bottom
+        highest == baseLayers.lastIndex -> StyleReconciler.Placement.Top
+        else -> StyleReconciler.Placement.Below(baseLayers[highest + 1].id)
+      }
+    }
+  }
 
 internal fun SourceDefinition.canUpdateTo(next: SourceDefinition): Boolean =
   when {

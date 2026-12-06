@@ -14,16 +14,16 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.maplibre.compose.DelicateMaplibreComposeApi
+import org.maplibre.compose.ExperimentalMaplibreComposeApi
 import org.maplibre.compose.camera.CameraPosition
-import org.maplibre.compose.mlnffi.FfiTestPlatform
-import org.maplibre.compose.mlnffi.runFfiComposeUiTest
-import org.maplibre.compose.mlnffi.setFfiTestMapContent
+import org.maplibre.compose.map.internal.FfiTestPlatform
+import org.maplibre.compose.map.internal.runFfiComposeUiTest
+import org.maplibre.compose.map.internal.setFfiTestMapContent
 import org.maplibre.compose.style.BaseStyle
 import org.maplibre.compose.style.GroundScaleGlobalState
 import org.maplibre.compose.style.GroundScaleTolerance
 import org.maplibre.compose.style.groundScale as expectedGroundScale
-import org.maplibre.compose.util.DelicateMaplibreComposeApi
-import org.maplibre.compose.util.ExperimentalMaplibreComposeApi
 import org.maplibre.spatialk.geojson.Position
 
 @OptIn(ExperimentalTestApi::class)
@@ -45,7 +45,7 @@ class DesktopGroundScalePresentationTest {
         suspend fun assertGroundScale(latitude: Double) {
           val globalState =
             Json.parseToJsonElement(
-                state.withPlatformMap { map.getGlobalState() }.await(),
+                state.withMapHandle { map.getGlobalState() }.await(),
               )
               .jsonObject
           val written =

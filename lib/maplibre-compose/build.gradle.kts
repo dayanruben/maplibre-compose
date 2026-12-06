@@ -96,8 +96,8 @@ kotlin {
     matching { it.name.endsWith("Test") }
       .configureEach {
         languageSettings {
-          optIn("org.maplibre.compose.util.DelicateMaplibreComposeApi")
-          optIn("org.maplibre.compose.util.ExperimentalMaplibreComposeApi")
+          optIn("org.maplibre.compose.DelicateMaplibreComposeApi")
+          optIn("org.maplibre.compose.ExperimentalMaplibreComposeApi")
         }
       }
 
@@ -116,8 +116,8 @@ kotlin {
       api(libs.spatialk.units)
     }
 
-    // Desktop, iOS, and the browser. Android implements the same expect APIs in androidMain,
-    // because Compose on Android draws through the Android Canvas API instead of Skia.
+    // Desktop, iOS, macOS, and the browser. Android implements the same expect APIs in
+    // androidMain, because Compose on Android draws through the Android Canvas API instead of Skia.
     create("nonAndroidMain") {
       dependsOn(commonMain.get())
       jvmMain.dependsOn(this)
@@ -128,23 +128,23 @@ kotlin {
     // Threaded OS platforms (Android, iOS, macOS, desktop) with filesystem offline storage,
     // OS network monitoring, and native GPU targets. This source set stays free of java.* so a
     // Native actual can sit beside the Java one.
-    val maplibreNativeMain =
-      create("maplibreNativeMain") {
+    val nonWebMain =
+      create("nonWebMain") {
         dependsOn(commonMain.get())
         appleMain.get().dependsOn(this)
       }
 
-    // Java implementations shared by Android and desktop, including mln-ffi actuals that iOS
-    // provides separately in iosMain.
+    // Java implementations shared by Android and desktop, including mln-ffi actuals that the Apple
+    // platforms provide separately in appleMain.
     create("androidJvmMain") {
-      dependsOn(maplibreNativeMain)
+      dependsOn(nonWebMain)
       androidMain.get().dependsOn(this)
       jvmMain.dependsOn(this)
     }
 
     appleMain {
       dependencies {
-        // iOS runs the Metal backend, on the device and in the simulator; the runtime klib
+        // iOS and macOS run the Metal backend, including in the iOS simulator; the runtime klib
         // carries the static MapLibre Native archive and its Apple framework linker opts.
         implementation(libs.maplibre.nativeFfi.runtime)
       }
@@ -180,7 +180,7 @@ kotlin {
     }
 
     // Map, Compose composition/UI, and real-bitmap tests shared by jsTest and every platform that
-    // consumes maplibreNativeMain. androidHostTest inherits commonTest but has no Android runtime;
+    // consumes nonWebMain. androidHostTest inherits commonTest but has no Android runtime;
     // even headless Composition/Recomposer tests call Android Trace and Log there.
     val liveMapTest =
       create("liveMapTest") {
@@ -188,12 +188,12 @@ kotlin {
         webTest.get().dependsOn(this)
       }
 
-    // Behavioral contracts for the shared MapLibre Native integration. Every platform that
-    // consumes maplibreNativeMain must execute this source set except androidHostTest, which has
+    // Behavioral contracts for the shared non-web engine integration. Every platform that
+    // consumes nonWebMain must execute this source set except androidHostTest, which has
     // no MapLibre runtime. The platform test source supplies only runtime, render-host, storage,
     // and Compose-runner adapters.
-    val maplibreNativeTest =
-      create("maplibreNativeTest") {
+    val nonWebTest =
+      create("nonWebTest") {
         dependsOn(commonTest.get())
         dependsOn(liveMapTest)
       }
@@ -204,14 +204,14 @@ kotlin {
     // cannot (LocalInteropContainer is internal to Compose UI), and one test that exercises JVM
     // thread interruption.
     create("androidJvmTest") {
-      dependsOn(maplibreNativeTest)
+      dependsOn(nonWebTest)
       getByName("androidDeviceTest").dependsOn(this)
       getByName("jvmTest").dependsOn(this)
     }
 
-    // iOS executes the same shared Native contract suite; its test source supplies the Native
+    // iOS executes the same shared non-web contract suite; its test source supplies the Native
     // platform adapters instead of the Java ones in androidJvmTest.
-    getByName("appleTest").dependsOn(maplibreNativeTest)
+    getByName("appleTest").dependsOn(nonWebTest)
 
     // Each test process renders with one backend; `maplibre.desktop.backend` selects which, and
     // `test:desktop:all` adds a process for each other backend of the platform.
@@ -220,8 +220,6 @@ kotlin {
       implementation(compose.desktop.currentOs)
       // Real-runtime tests deliver engine callbacks on Dispatchers.Main, which Swing supplies.
       implementation(libs.kotlinx.coroutines.swing)
-      // Only the EGL interop tests bind EGL directly; nothing in the library does.
-      implementation(libs.lwjgl.egl)
     }
 
     androidHostTest.dependencies { implementation(compose.desktop.currentOs) }

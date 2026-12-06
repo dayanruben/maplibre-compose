@@ -19,9 +19,6 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -31,9 +28,9 @@ internal interface ComposeMapSurface {
   val maximumFps: Int?
 
   /**
-   * True when [prepare] runs in the display frame callback, before layout, instead of during
-   * measurement. The browser's WebGL surface shares Compose's GL context, so it must finish
-   * rendering before Compose starts its own pass.
+   * True when [prepare] and [present] run in the display frame callback, before layout, instead of
+   * during measurement. The browser's WebGL surface shares Compose's GL context, so it must finish
+   * rendering before Compose starts its own pass. Measurement presents too, as after a resize.
    */
   val preparesOnFrame: Boolean
     get() = false
@@ -60,23 +57,6 @@ internal interface ComposeMapSurface {
 
   /** Releases resources when the owning composition is disposed. */
   fun close()
-}
-
-/** Frame pacing shared by frame-clock and platform-queue drivers. */
-internal class MapFramePacer(private val followsFrameClock: Boolean = false) {
-  private var lastRender: TimeMark? = null
-
-  fun remaining(maximumFps: Int?): Duration {
-    val last = lastRender ?: return Duration.ZERO
-    val fps = maximumFps?.takeIf { it > 0 } ?: return Duration.ZERO
-    // Frame-clock drivers need tolerance at the display cadence; timer queues use the full cap.
-    val interval = if (followsFrameClock) 0.9 / fps else 1.0 / fps
-    return (interval.seconds - last.elapsedNow()).coerceAtLeast(Duration.ZERO)
-  }
-
-  fun rendered(start: TimeMark) {
-    lastRender = start
-  }
 }
 
 /**
@@ -121,16 +101,22 @@ internal class FrameClockPacer {
   }
 }
 
-/** A wake-up channel carries no work count. Dirtiness is consumed only when preparation starts. */
+/**
+ * A wake-up channel carries no work count. Dirtiness is consumed only when preparation starts.
+ *
+ * Renderers request frames several times a frame, and a channel send is costly on Kotlin/JS, so a
+ * request sends a wake only when none waits unreceived.
+ */
 private class MapFrameRequests : AutoCloseable {
   private val dirty = AtomicBoolean(true)
   private val closed = AtomicBoolean(false)
+  private val wakeSent = AtomicBoolean(false)
   private val wakes = Channel<Unit>(Channel.CONFLATED)
 
   fun request() {
     if (closed.load()) return
     dirty.store(true)
-    wakes.trySend(Unit)
+    if (!wakeSent.exchange(true)) wakes.trySend(Unit)
   }
 
   val pending: Boolean
@@ -138,7 +124,12 @@ private class MapFrameRequests : AutoCloseable {
 
   fun consume(): Boolean = dirty.exchange(false)
 
-  suspend fun awaitWake(): Boolean = wakes.receiveCatching().isSuccess
+  /** Waits for a wake. The waiter checks [pending] after this returns, so a later request sends. */
+  suspend fun awaitWake(): Boolean {
+    val received = wakes.receiveCatching().isSuccess
+    wakeSent.store(false)
+    return received
+  }
 
   override fun close() {
     closed.store(true)
@@ -190,22 +181,30 @@ private class MapSurfaceNode(
             val fps = surface.maximumFps
             if (currentRequests.pending && pacer.allows(frameTimeNanos, fps)) {
               if (surface.preparesOnFrame) {
-                if (!extent.isEmpty) {
-                  currentRequests.consume()
-                  if (Snapshot.withoutReadObservation { surface.prepare(extent) }) {
-                    pacer.rendered(frameTimeNanos, fps)
-                  }
-                }
+                if (!extent.isEmpty) prepareOnFrame(currentRequests, frameTimeNanos, fps)
               } else {
                 permittedFrameTimeNanos = frameTimeNanos
+                invalidateMeasurement()
               }
-              invalidateMeasurement()
-              if (surface.preparesOnFrame) invalidateDraw()
             }
           }
         }
       }
     }
+  }
+
+  /**
+   * Prepares and presents a frame in the display frame callback, which runs before layout, so
+   * overlays placed in this frame read its presentation without measuring the map again.
+   */
+  private fun prepareOnFrame(requests: MapFrameRequests, frameTimeNanos: Long, fps: Int?) {
+    requests.consume()
+    Snapshot.withoutReadObservation {
+      if (surface.prepare(extent)) pacer.rendered(frameTimeNanos, fps)
+      surface.present(extent)
+    }
+    Snapshot.sendApplyNotifications()
+    invalidateDraw()
   }
 
   fun update(next: ComposeMapSurface, presentFrames: Boolean) {

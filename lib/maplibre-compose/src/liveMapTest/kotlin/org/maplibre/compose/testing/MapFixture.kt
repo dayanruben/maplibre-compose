@@ -9,19 +9,21 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
+import org.maplibre.compose.MaplibreComposable
 import org.maplibre.compose.interaction.internal.CameraComponent
-import org.maplibre.compose.map.DefaultStyleCompositionEvaluator
-import org.maplibre.compose.map.MapAdapter
 import org.maplibre.compose.map.MapEvent
 import org.maplibre.compose.map.MapExtent
 import org.maplibre.compose.map.MapRuntime
+import org.maplibre.compose.map.MapSession
+import org.maplibre.compose.map.MapSessionCallbacks
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.MapStateCallbacks
 import org.maplibre.compose.map.SnapshotStyleOwnership
+import org.maplibre.compose.map.evaluateStyleComposition
 import org.maplibre.compose.resource.MapResourceProvider
 import org.maplibre.compose.style.BaseStyle
 import org.maplibre.compose.style.StyleBinding
-import org.maplibre.compose.util.MaplibreComposable
+import org.maplibre.compose.style.toBaseStyleContext
 
 /**
  * A real MapLibre Native map session, driven frame by frame by the test. Every wait suspends: in
@@ -29,7 +31,7 @@ import org.maplibre.compose.util.MaplibreComposable
  */
 internal interface MapFixture : AutoCloseable {
 
-  val session: MapAdapter
+  val session: MapSession
 
   /** Public logical-map surface exercised by style-handle tests. */
   val state: MapState
@@ -142,9 +144,9 @@ internal suspend fun MapFixture.declare(
 ) {
   awaitMapReady()
   val revision =
-    DefaultStyleCompositionEvaluator.evaluate(
+    evaluateStyleComposition(
       content,
-      checkNotNull(style),
+      checkNotNull(style).toBaseStyleContext(),
       checkNotNull(session.getViewport()),
       density,
       LayoutDirection.Ltr,
@@ -163,10 +165,10 @@ expect class MapTestResult
 internal expect fun runMapTest(block: suspend CoroutineScope.() -> Unit): MapTestResult
 
 internal class RecordingMapCallbacks(
-  private val beforeStyleChanged: (MapAdapter, StyleBinding?) -> Unit = { _, _ -> },
-) : MapAdapter.Callbacks {
+  private val beforeStyleChanged: (MapSession, StyleBinding?) -> Unit = { _, _ -> },
+) : MapSessionCallbacks {
 
-  private var callbacks: MapAdapter.Callbacks? = null
+  private var callbacks: MapSessionCallbacks? = null
 
   fun bindState(state: MapState) {
     callbacks = MapStateCallbacks(state) { map, _ -> callbacks?.onViewportChanged(map) }
@@ -181,52 +183,52 @@ internal class RecordingMapCallbacks(
   var style: StyleBinding? = null
     private set
 
-  override fun onStyleChanged(map: MapAdapter, style: StyleBinding?) {
+  override fun onStyleChanged(map: MapSession, style: StyleBinding?) {
     beforeStyleChanged(map, style)
     this.style = style
     callbacks?.onStyleChanged(map, style)
     events += if (style == null) "styleChanged(null)" else MapFixture.StyleLoaded
   }
 
-  override fun onStyleReady(map: MapAdapter) {
+  override fun onStyleReady(map: MapSession) {
     callbacks?.onStyleReady(map)
     events += MapFixture.StyleReady
   }
 
-  override fun onStyleFailed(map: MapAdapter, reason: String?) {
+  override fun onStyleFailed(map: MapSession, reason: String?) {
     callbacks?.onStyleFailed(map, reason)
     errors += "styleFailed: $reason"
   }
 
-  override fun onStyleSourcesChanged(map: MapAdapter, sourceId: String) {
+  override fun onStyleSourcesChanged(map: MapSession, sourceId: String) {
     callbacks?.onStyleSourcesChanged(map, sourceId)
   }
 
-  override fun onEvent(map: MapAdapter, event: MapEvent) {
+  override fun onEvent(map: MapSession, event: MapEvent) {
     engineEvents += event
     callbacks?.onEvent(map, event)
   }
 
-  override fun resolveMissingImage(map: MapAdapter, imageId: String) {
+  override fun resolveMissingImage(map: MapSession, imageId: String) {
     callbacks?.resolveMissingImage(map, imageId)
   }
 
-  override fun onGestureActive(map: MapAdapter, active: Boolean) {
+  override fun onGestureActive(map: MapSession, active: Boolean) {
     events += "gesture($active)"
     callbacks?.onGestureActive(map, active)
   }
 
-  override fun onGestureMoved(map: MapAdapter, components: Set<CameraComponent>) {
+  override fun onGestureMoved(map: MapSession, components: Set<CameraComponent>) {
     events += "moved(${components.sorted().joinToString()})"
     callbacks?.onGestureMoved(map, components)
   }
 
-  override fun onViewportChanged(map: MapAdapter) {
+  override fun onViewportChanged(map: MapSession) {
     events += "viewportChanged"
     callbacks?.onViewportChanged(map)
   }
 
-  override fun onCameraMotionChanged(map: MapAdapter) {
+  override fun onCameraMotionChanged(map: MapSession) {
     callbacks?.onCameraMotionChanged(map)
   }
 }

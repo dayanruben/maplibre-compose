@@ -2,9 +2,9 @@ package org.maplibre.compose.style
 
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import org.maplibre.compose.layers.LayerSummary
-import org.maplibre.compose.sources.Source
-import org.maplibre.compose.sources.sourceKind
+import org.maplibre.compose.layer.LayerSummary
+import org.maplibre.compose.source.Source
+import org.maplibre.compose.source.sourceKind
 
 /**
  * The sources and layers of one loaded style, as main has submitted them.
@@ -12,8 +12,8 @@ import org.maplibre.compose.sources.sourceKind
  * It starts from the base style and follows each structural write when it is submitted. The engine
  * runs writes in submission order, so this matches the engine unless the engine rejects a write;
  * whoever submitted that write then restores what the engine kept. Sources and layers that a caller
- * adds through [MapState.withPlatformMap][org.maplibre.compose.map.withPlatformMap] are not
- * reflected. Main only.
+ * adds through [MapState.withMapHandle][org.maplibre.compose.map.withMapHandle] are not reflected.
+ * Main only.
  */
 internal class StyleContents(baseSources: Map<String, Source>, baseLayers: List<LayerSummary>) {
   /** What a source handle publishes: the source's style-spec type and its attribution. */
@@ -99,8 +99,8 @@ private val SourceDefinition.attribution: String
   get() =
     when (this) {
       is SourceDefinition.Json -> (value["attribution"] as? JsonPrimitive)?.contentOrNull
-      is SourceDefinition.Image -> (value["attribution"] as? JsonPrimitive)?.contentOrNull
       is SourceDefinition.GeoJson -> options.attributionHtml
+      is SourceDefinition.Image,
       is SourceDefinition.CustomGeometry,
       is SourceDefinition.CustomVector -> null
     }.orEmpty()

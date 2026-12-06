@@ -8,23 +8,15 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import js.numbers.JsNumbers.toKotlinDouble
-import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import org.maplibre.compose.ExperimentalMaplibreComposeApi
 import org.maplibre.compose.interaction.MapInteractions
-import org.maplibre.compose.mlnffi.MapRenderBackend
-import org.maplibre.compose.util.ExperimentalMaplibreComposeApi
+import org.maplibre.compose.map.internal.MapRenderBackend
 import web.animations.cancelAnimationFrame
 import web.animations.requestAnimationFrame
 import web.dom.document
@@ -56,32 +48,32 @@ public class WebMapPresentation(
   layoutDirection: LayoutDirection = LayoutDirection.Ltr,
   isActive: Boolean = true,
 ) : AutoCloseable {
-  private val logger = state.runtime.logger
-  private var options by
-    mutableStateOf(
-      MapViewOptions(
-        viewportInsets = viewportInsets,
-        cameraConstraints = cameraConstraints,
-        renderOptions = renderOptions,
-        interactions = interactions,
-      ),
+  private val standalone =
+    StandalonePresentationState(
+      mapState = state,
+      options =
+        MapViewOptions(
+          viewportInsets = viewportInsets,
+          cameraConstraints = cameraConstraints,
+          renderOptions = renderOptions,
+          interactions = interactions,
+        ),
+      platform = "Web",
+      post = ::post,
+      closePresentation = ::close,
     )
+  private val options
+    get() = standalone.options
+
   private var direction by mutableStateOf(layoutDirection)
   private var density by mutableStateOf(browserPixelRatio().toFloat())
-  private var composition: PresentationComposition? = null
+  private var composition: StandaloneComposition? = null
   private var binding: ContainerBinding? = null
   private var surface: WebMapSurface? = null
   private var clockFrame: web.animations.FrameRequestId? = null
-  private var closed = false
-  private val scope =
-    CoroutineScope(
-      SupervisorJob() +
-        Dispatchers.Main.immediate +
-        CoroutineExceptionHandler { _, error -> post { fail(error) } },
-    )
 
   /** The error that ended this presentation, if any. Create a new presentation to retry. */
-  public var failure: Throwable? by mutableStateOf(null)
+  public var failure: Throwable? by standalone::failure
     private set
 
   private var active by mutableStateOf(isActive)
@@ -127,26 +119,19 @@ public class WebMapPresentation(
 
   private fun startComposition() {
     val owner = MapPresentationOwnerToken()
-    lateinit var clock: BroadcastFrameClock
-    clock = BroadcastFrameClock {
-      clockFrame = requestAnimationFrame { time ->
-        clockFrame = null
-        clock.sendFrame((time.toKotlinDouble() * 1_000_000).toLong())
-      }
-    }
     try {
       val surface =
-        WebMapSurface({ density = it }, ::fail).also {
+        WebMapSurface({ density = it }, standalone::fail).also {
           this.surface = it
           it.isActive = isActive
         }
       composition =
-        PresentationComposition(CoroutineScope(scope.coroutineContext + clock), ::post) {
+        standalone.startComposition({ animationFrameClock() }) {
           CompositionLocalProvider(
             LocalDensity provides Density(density),
             LocalLayoutDirection provides direction,
           ) {
-            MlnFfiMapPresentation(MapRenderBackend.OpenGl, state, owner, options) {
+            MapPresentation(MapRenderBackend.OpenGl, state, owner, options) {
               session,
               _,
               canPresentFrames ->
@@ -162,10 +147,17 @@ public class WebMapPresentation(
       close()
       throw error
     }
-    scope.launch {
-      snapshotFlow { state.isClosed }.first { it }
-      post { close() }
+  }
+
+  private fun animationFrameClock(): BroadcastFrameClock {
+    lateinit var clock: BroadcastFrameClock
+    clock = BroadcastFrameClock {
+      clockFrame = requestAnimationFrame { time ->
+        clockFrame = null
+        clock.sendFrame((time.toKotlinDouble() * 1_000_000).toLong())
+      }
     }
+    return clock
   }
 
   /**
@@ -190,21 +182,19 @@ public class WebMapPresentation(
 
   /** Removes owned DOM and disposes style content. Leaves [state] open. Safe to call again. */
   override fun close() {
-    if (closed) return
-    closed = true
+    if (standalone.isClosed) return
+    standalone.isClosed = true
     binding = null
     try {
       composition?.close()
     } catch (error: Throwable) {
-      logger?.e(error) { "Web map presentation cleanup failed" }
-      if (failure == null) failure = error
+      standalone.recordCleanupFailure(error)
     } finally {
       composition = null
       surface?.close()
       surface = null
       clockFrame?.let(::cancelAnimationFrame)
       clockFrame = null
-      scope.cancel()
     }
   }
 
@@ -214,21 +204,9 @@ public class WebMapPresentation(
     surface?.detach()
   }
 
-  private fun update(change: MapViewOptions.() -> MapViewOptions) {
-    checkOpen()
-    options = options.change()
-  }
+  private fun update(change: MapViewOptions.() -> MapViewOptions) = standalone.updateOptions(change)
 
-  private fun checkOpen() {
-    check(!closed && !state.isClosed) { "The map presentation is closed" }
-  }
-
-  private fun fail(error: Throwable) {
-    if (closed || failure != null) return
-    failure = error
-    logger?.e(error) { "Web map presentation failed" }
-    close()
-  }
+  private fun checkOpen() = standalone.checkOpen()
 
   /**
    * The presentation's use of one container. Closing an old binding leaves its replacement alone.

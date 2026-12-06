@@ -14,16 +14,15 @@ import kotlin.test.Test
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 import org.maplibre.compose.map.DefaultMapRuntime
-import org.maplibre.compose.map.MapAdapter
 import org.maplibre.compose.map.MapRuntime
+import org.maplibre.compose.map.MapSession
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.MaplibreMap
 import org.maplibre.compose.map.StyleLoadState
+import org.maplibre.compose.map.internal.FfiTestPlatform
 import org.maplibre.compose.map.rememberMapState
 import org.maplibre.compose.map.resetForTest
-import org.maplibre.compose.mlnffi.FfiTestPlatform
 import org.maplibre.compose.style.BaseStyle
-import org.maplibre.compose.util.DpPadding
 import org.maplibre.spatialk.geojson.Position
 
 @OptIn(ExperimentalTestApi::class)
@@ -45,14 +44,14 @@ class AndroidMapStateRecreationTest {
 
         runOnIdle { firstState.setCameraPosition(ExpectedCamera) }
         waitUntil(timeoutMillis = TimeoutMillis) {
-          firstState.currentMapAttachment?.adapter?.hasCamera(ExpectedCamera) == true
+          firstState.currentMapAttachment?.session?.hasCamera(ExpectedCamera) == true
         }
 
         runOnIdle { firstActivity.recreate() }
         waitUntil(timeoutMillis = TimeoutMillis) {
           activity != null &&
             activity !== firstActivity &&
-            activity?.mapState?.currentMapAttachment?.adapter?.hasCamera(ExpectedCamera) == true
+            activity?.mapState?.currentMapAttachment?.session?.hasCamera(ExpectedCamera) == true
         }
 
         val replacementActivity = requireNotNull(activity)
@@ -62,7 +61,7 @@ class AndroidMapStateRecreationTest {
         assertCamera(ExpectedCamera, restoredState.cameraPosition, "restored MapState")
         assertCamera(
           ExpectedCamera,
-          requireNotNull(restoredState.currentMapAttachment).adapter.getCameraPosition(),
+          requireNotNull(restoredState.currentMapAttachment).session.getCameraPosition(),
           "replacement native map",
         )
         assertTrue(restoredState.style.baseStyle == BaseStyle.Empty)
@@ -90,7 +89,7 @@ class AndroidMapStateRecreationTest {
         padding = DpPadding(left = 12.dp, top = 24.dp, right = 36.dp, bottom = 48.dp),
       )
 
-    fun MapAdapter.hasCamera(expected: CameraPosition): Boolean =
+    fun MapSession.hasCamera(expected: CameraPosition): Boolean =
       cameraMatches(expected, getCameraPosition())
 
     fun assertCamera(expected: CameraPosition, actual: CameraPosition, owner: String) {

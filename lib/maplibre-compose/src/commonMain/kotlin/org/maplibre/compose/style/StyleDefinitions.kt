@@ -1,15 +1,16 @@
 package org.maplibre.compose.style
 
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.maplibre.compose.sources.CustomGeometrySourceOptions
-import org.maplibre.compose.sources.CustomVectorTileSourceOptions
-import org.maplibre.compose.sources.GeoJsonData
-import org.maplibre.compose.sources.GeoJsonOptions
-import org.maplibre.compose.sources.GeometryTileProvider
-import org.maplibre.compose.sources.VectorTileProvider
-import org.maplibre.compose.util.ImageStretch
-import org.maplibre.compose.util.PreparedImage
+import kotlinx.serialization.json.contentOrNull
+import org.maplibre.compose.layer.LayerSummary
+import org.maplibre.compose.source.CustomGeometrySourceOptions
+import org.maplibre.compose.source.CustomVectorTileSourceOptions
+import org.maplibre.compose.source.GeoJsonData
+import org.maplibre.compose.source.GeoJsonOptions
+import org.maplibre.compose.source.GeometryTileProvider
+import org.maplibre.compose.source.VectorTileProvider
 import org.maplibre.spatialk.geojson.Position
 
 /** Defines an immutable source that can be installed in any loaded style. */
@@ -24,9 +25,14 @@ internal sealed interface SourceDefinition {
     val options: GeoJsonOptions,
   ) : SourceDefinition
 
+  /**
+   * @param url The URL MapLibre loads the image from, or null when [image] holds the pixels.
+   * @param coordinates The four corners in MapLibre's order: top left, top right, bottom right,
+   *   bottom left.
+   */
   data class Image(
     override val id: String,
-    val value: JsonObject,
+    val url: String?,
     val coordinates: List<Position>,
     val image: PreparedImage?,
   ) : SourceDefinition
@@ -59,9 +65,16 @@ internal data class StyleImageDefinition(
   val stretch: ImageStretch?,
 )
 
-/** Preserve every engine-reported field when describing an existing layer. */
-internal fun layerDefinitionFromJson(id: String, value: JsonObject): LayerDefinition =
-  LayerDefinition(JsonObject(value + ("id" to JsonPrimitive(id))))
+internal fun LayerDefinition.summary(): LayerSummary =
+  LayerSummary(
+    id = id,
+    type = type,
+    source = sourceId ?: value.rootString("source"),
+    sourceLayer = value.rootString("source-layer"),
+  )
+
+private fun Map<String, JsonElement>.rootString(name: String): String? =
+  (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
 /** Compares construction inputs without allocating filtered property maps. */
 internal fun LayerDefinition.hasSameConstructionProperties(other: LayerDefinition): Boolean {

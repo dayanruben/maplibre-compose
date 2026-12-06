@@ -22,12 +22,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.maplibre.compose.expressions.dsl.image
-import org.maplibre.compose.layers.BackgroundLayer
-import org.maplibre.compose.layers.CircleLayer
+import org.maplibre.compose.expression.dsl.image
+import org.maplibre.compose.layer.BackgroundLayer
+import org.maplibre.compose.layer.CircleLayer
 import org.maplibre.compose.map.FakeImageBitmap
-import org.maplibre.compose.sources.GeoJsonData
-import org.maplibre.compose.sources.rememberGeoJsonSource
+import org.maplibre.compose.source.GeoJsonData
+import org.maplibre.compose.source.rememberGeoJsonSource
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StyleCommitTest {
@@ -90,7 +90,7 @@ class StyleCommitTest {
 
   private class Fixture(private val scope: TestScope) : AutoCloseable {
     val revisions = mutableListOf<StyleSnapshot>()
-    val root = StyleNode(RecordingStyleBinding(), scope.backgroundScope)
+    val root = StyleNode(BaseStyleContext(), scope.backgroundScope)
     private val clock = BroadcastFrameClock()
     private val recomposer = Recomposer(scope.backgroundScope.coroutineContext + clock)
     private val composition = Composition(MapNodeApplier(root), recomposer)

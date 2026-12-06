@@ -7,7 +7,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.platform.LocalDensity
 import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.map.MapState
 
@@ -15,7 +14,6 @@ import org.maplibre.compose.map.MapState
 internal class MapInputAttachment(
   val target: GestureInputTarget,
   val captureClickPath: (TapFamily) -> ClickPath?,
-  val hasClickHandlers: (TapFamily) -> Boolean,
   val interactions: () -> MapInteractions,
   val setEngaged: (Boolean) -> Unit,
 )
@@ -37,7 +35,7 @@ internal fun rememberMapInput(
   source: MapInputAttachment?,
 ): MapInputModifiers {
   val target = source?.target
-  val attached = target != null && state.currentMapAttachment?.adapter === target
+  val attached = target != null && state.currentMapAttachment?.session === target
   val currentSource = rememberUpdatedState(source)
   val focusRequester = remember { FocusRequester() }
   val focus = remember { InputFocus { engaged -> currentSource.value?.setEngaged(engaged) } }
@@ -50,9 +48,7 @@ internal fun rememberMapInput(
       Modifier.mapInput(
         target,
         source.captureClickPath,
-        source.hasClickHandlers,
         InputConfiguration(source.interactions()),
-        LocalDensity.current,
         focusRequester,
         focus,
         environment,
