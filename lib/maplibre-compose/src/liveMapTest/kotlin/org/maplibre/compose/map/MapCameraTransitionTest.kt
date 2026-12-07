@@ -21,11 +21,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.maplibre.compose.camera.CameraAnchor
 import org.maplibre.compose.camera.CameraAnimation
+import org.maplibre.compose.camera.CameraConstraints
 import org.maplibre.compose.camera.CameraFit
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.camera.DpPadding
+import org.maplibre.compose.map.internal.MapExtent
+import org.maplibre.compose.map.internal.MapSession
+import org.maplibre.compose.map.internal.ViewportInsets
 import org.maplibre.compose.style.BaseStyle
-import org.maplibre.compose.style.systemAnimatorDurationScale
+import org.maplibre.compose.style.internal.systemAnimatorDurationScale
 import org.maplibre.compose.testing.MapFixture
 import org.maplibre.compose.testing.MapTestResult
 import org.maplibre.compose.testing.createMapFixture

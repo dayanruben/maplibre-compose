@@ -20,14 +20,15 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.maplibre.compose.MaplibreComposable
-import org.maplibre.compose.style.BaseStyleContext
-import org.maplibre.compose.style.FontScaleGlobalState
-import org.maplibre.compose.style.LayerDefinition
-import org.maplibre.compose.style.MapNodeApplier
-import org.maplibre.compose.style.StyleContent
-import org.maplibre.compose.style.StyleNode
-import org.maplibre.compose.style.StyleSnapshot
-import org.maplibre.compose.style.resolveFor
+import org.maplibre.compose.style.StyleOptions
+import org.maplibre.compose.style.internal.BaseStyleContext
+import org.maplibre.compose.style.internal.FontScaleGlobalState
+import org.maplibre.compose.style.internal.LayerDefinition
+import org.maplibre.compose.style.internal.MapNodeApplier
+import org.maplibre.compose.style.internal.StyleContent
+import org.maplibre.compose.style.internal.StyleNode
+import org.maplibre.compose.style.internal.StyleSnapshot
+import org.maplibre.compose.style.internal.resolveFor
 
 /** What a style composition declared in one revision, read as the engine receives it. */
 internal class ComposedStyle(val revision: StyleSnapshot) {
@@ -58,12 +59,13 @@ internal class ComposedStyle(val revision: StyleSnapshot) {
  */
 internal suspend fun composeStyle(
   style: BaseStyleContext = BaseStyleContext(),
+  styleOptions: () -> StyleOptions = { StyleOptions() },
   thenChange: ((ComposedStyle) -> Unit)? = null,
   graphicsContext: GraphicsContext? = null,
   density: () -> Density = { Density(1f) },
   onRevision: (StyleSnapshot) -> Unit = {},
   awaitRevision: (StyleSnapshot) -> Boolean = { true },
-  content: @Composable @MaplibreComposable () -> Unit,
+  content: @Composable @MaplibreComposable () -> Unit = {},
 ): ComposedStyle {
   val frameClock = BroadcastFrameClock()
   return withContext(frameClock) {
@@ -81,6 +83,7 @@ internal suspend fun composeStyle(
           ) {
             StyleContent(
               rootNode,
+              styleOptions = styleOptions,
               content = content,
             )
           }

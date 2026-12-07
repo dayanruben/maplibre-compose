@@ -12,12 +12,14 @@ import org.maplibre.compose.layer.TestLayer
 import org.maplibre.compose.layer.asLayerProperty
 import org.maplibre.compose.map.internal.BridgeMapFixture
 import org.maplibre.compose.map.internal.FrameResult
+import org.maplibre.compose.map.internal.MapSession
+import org.maplibre.compose.map.internal.MapSessionCallbacks
 import org.maplibre.compose.style.BaseStyle
-import org.maplibre.compose.style.LoadedStyleContents
-import org.maplibre.compose.style.StyleBinding
-import org.maplibre.compose.style.StyleMutationException
-import org.maplibre.compose.style.StyleSnapshot
-import org.maplibre.compose.style.onRejected
+import org.maplibre.compose.style.internal.LoadedStyleContents
+import org.maplibre.compose.style.internal.StyleBinding
+import org.maplibre.compose.style.internal.StyleMutationException
+import org.maplibre.compose.style.internal.StyleSnapshot
+import org.maplibre.compose.style.internal.onRejected
 import org.maplibre.compose.testing.RgbaPixel
 import org.maplibre.compose.testing.runMapTest
 import org.maplibre.nativeffi.MaplibreException
@@ -80,8 +82,6 @@ class StylePresentationTest {
                 }
                 .definition(),
               Anchor.Top,
-              null,
-              null,
             ),
           ),
           emptyList(),
@@ -168,8 +168,6 @@ class StylePresentationTest {
                   }
                   .definition(),
               anchor = Anchor.Top,
-              onClick = null,
-              onLongClick = null,
             ),
           ),
         images = emptyList(),

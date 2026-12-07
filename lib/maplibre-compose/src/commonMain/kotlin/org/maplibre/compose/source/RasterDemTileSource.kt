@@ -7,6 +7,9 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import org.maplibre.compose.source.internal.attributionHtmlOrEmpty
+import org.maplibre.compose.source.internal.putTileSetOptions
+import org.maplibre.compose.source.internal.styleSpecTypeOrNull
 
 /** A map data source of DEM raster images. */
 public class RasterDemTileSource : Source {
@@ -19,17 +22,43 @@ public class RasterDemTileSource : Source {
    *   [TileJSON specification](https://github.com/mapbox/tilejson-spec/)
    * @param tileSize width and height (measured in points) of each tiled image in the raster tile
    *   source. Defaults to 512, the style spec default.
+   * @param encoding Overrides how the tiles store elevation, or null to inherit from TileJSON.
+   * @param redFactor The number MapLibre multiplies the red channel by when decoding elevation.
+   *   Used only with [RasterDemEncoding.Custom]. Defaults to 1.
+   * @param greenFactor The number MapLibre multiplies the green channel by when decoding elevation.
+   *   Used only with [RasterDemEncoding.Custom]. Defaults to 1.
+   * @param blueFactor The number MapLibre multiplies the blue channel by when decoding elevation.
+   *   Used only with [RasterDemEncoding.Custom]. Defaults to 1.
+   * @param baseShift The number MapLibre subtracts from the sum of the scaled channels when
+   *   decoding elevation. Used only with [RasterDemEncoding.Custom]. Defaults to 0.
+   * @param volatile Whether tiles from this source should not be stored in persistent cache.
    */
   public constructor(
     id: String,
     uri: String,
     tileSize: Int = 512,
+    encoding: RasterDemEncoding? = null,
+    redFactor: Float = 1f,
+    greenFactor: Float = 1f,
+    blueFactor: Float = 1f,
+    baseShift: Float = 0f,
+    volatile: Boolean = false,
   ) : super(id) {
     json = buildJsonObject {
       put("type", "raster-dem")
       put("url", uri)
       // "tileSize" is one of the few camelCase names in the style spec; "tilesize" is ignored.
       put("tileSize", tileSize)
+      encoding?.let { enc ->
+        put("encoding", enc.value)
+        if (enc == RasterDemEncoding.Custom) {
+          put("redFactor", redFactor)
+          put("greenFactor", greenFactor)
+          put("blueFactor", blueFactor)
+          put("baseShift", baseShift)
+        }
+      }
+      if (volatile) put("volatile", true)
     }
   }
 
@@ -92,14 +121,32 @@ public class RasterDemTileSource : Source {
     get() = json.attributionHtmlOrEmpty()
 }
 
-/** Remember a new [RasterDemTileSource] with the given [tileSize] from the given [uri]. */
+/** Remember a new [RasterDemTileSource] from the given [uri]. */
 @Composable
 public fun rememberRasterDemTileSource(
   uri: String,
   tileSize: Int = 512,
+  encoding: RasterDemEncoding? = null,
+  redFactor: Float = 1f,
+  greenFactor: Float = 1f,
+  blueFactor: Float = 1f,
+  baseShift: Float = 0f,
+  volatile: Boolean = false,
 ): RasterDemTileSource =
-  key(uri, tileSize) {
-    rememberUserSource { RasterDemTileSource(id = it, uri = uri, tileSize = tileSize) }
+  key(uri, tileSize, encoding, redFactor, greenFactor, blueFactor, baseShift, volatile) {
+    rememberUserSource {
+      RasterDemTileSource(
+        id = it,
+        uri = uri,
+        tileSize = tileSize,
+        encoding = encoding,
+        redFactor = redFactor,
+        greenFactor = greenFactor,
+        blueFactor = blueFactor,
+        baseShift = baseShift,
+        volatile = volatile,
+      )
+    }
   }
 
 /**

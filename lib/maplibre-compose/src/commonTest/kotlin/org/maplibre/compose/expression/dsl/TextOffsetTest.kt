@@ -6,8 +6,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
-import org.maplibre.compose.expression.ast.ExpressionContext
-import org.maplibre.compose.expression.ast.compile
+import org.maplibre.compose.expression.compile
+import org.maplibre.compose.expression.internal.ExpressionContext
 
 class TextOffsetTest {
   @Test
@@ -19,7 +19,7 @@ class TextOffsetTest {
   fun dp_offsets_require_specified_values_and_a_text_compilation_context() {
     assertFailsWith<IllegalArgumentException> { textOffset(Dp.Unspecified, 1.dp) }
     assertFailsWith<IllegalArgumentException> { textOffset(1.dp, Dp.Unspecified) }
-    assertFailsWith<IllegalStateException> {
+    assertFailsWith<IllegalArgumentException> {
       textOffset(0.dp, 12.dp).compile(ExpressionContext.None)
     }
   }

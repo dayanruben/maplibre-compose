@@ -1,7 +1,7 @@
 package org.maplibre.compose.expression.dsl
 
 import kotlin.jvm.JvmName
-import org.maplibre.compose.expression.ast.Expression
+import org.maplibre.compose.expression.Expression
 import org.maplibre.compose.expression.value.BooleanValue
 import org.maplibre.compose.expression.value.CollatorValue
 import org.maplibre.compose.expression.value.IntValue
@@ -97,7 +97,7 @@ public fun Expression<StringValue>.length(): Expression<IntValue> = call("length
  * contains sections that cannot be rendered without potential loss of meaning (e.g. Indic scripts
  * that require complex text shaping).
  */
-public fun Expression<StringValue>.isScriptSupported(): Expression<BooleanValue> =
+public fun Expression<StringValue>.isSupportedScript(): Expression<BooleanValue> =
   call("is-supported-script", this)
 
 /**

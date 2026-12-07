@@ -26,9 +26,18 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import org.maplibre.compose.camera.CameraConstraints
 import org.maplibre.compose.interaction.MapInteractions
+import org.maplibre.compose.map.internal.AndroidPresentationFrameClock
 import org.maplibre.compose.map.internal.AndroidSurfaceController
 import org.maplibre.compose.map.internal.MapRenderBackend
+import org.maplibre.compose.map.internal.MapSession
+import org.maplibre.compose.map.internal.MapViewOptions
+import org.maplibre.compose.map.internal.StandaloneComposition
+import org.maplibre.compose.map.internal.StandalonePresentationState
+import org.maplibre.compose.map.internal.loadRuntimeBackends
+import org.maplibre.compose.map.internal.mapPresentation
+import org.maplibre.compose.map.internal.requirePhysicalExtent
 import org.maplibre.compose.map.internal.selectAndroidRenderBackend
 
 /**
@@ -250,7 +259,7 @@ public class AndroidMapPresentation(
     ) {
       // A new backend choice re-creates the presentation, even when it selects the same backend.
       key(requestedBackend) {
-        MapPresentation(backend, state, owner, options) { session, _, canPresentFrames ->
+        mapPresentation(backend, state, owner, options) { session, _, canPresentFrames ->
           SurfaceHost(session, backend, canPresentFrames)
         }
       }
@@ -327,7 +336,12 @@ public class AndroidMapPresentation(
      * Stops presenting to the Surface. The map keeps its renderer and tiles for the next binding.
      */
     override fun close(): Unit = presentation.detach(this)
+
+    override fun toString(): String =
+      "AndroidMapPresentation.SurfaceBinding(width=$width, height=$height, density=$density)"
   }
+
+  override fun toString(): String = "AndroidMapPresentation(state=$state)"
 }
 
 private fun checkMainThread() {

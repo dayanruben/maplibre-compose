@@ -1,8 +1,8 @@
 package org.maplibre.compose.expression.dsl
 
 import androidx.compose.ui.unit.TextUnitType
-import org.maplibre.compose.expression.ast.Expression
-import org.maplibre.compose.expression.ast.TextUnitCalculation
+import org.maplibre.compose.expression.Expression
+import org.maplibre.compose.expression.internal.TextUnitCalculation
 import org.maplibre.compose.expression.value.AnyValue
 import org.maplibre.compose.expression.value.BooleanValue
 import org.maplibre.compose.expression.value.CollatorValue
@@ -23,7 +23,7 @@ import org.maplibre.compose.expression.value.NumberValue
 import org.maplibre.compose.expression.value.StringValue
 import org.maplibre.compose.expression.value.TextUnitValue
 import org.maplibre.compose.expression.value.VectorValue
-import org.maplibre.compose.style.metersToDp
+import org.maplibre.compose.style.internal.metersToDp
 
 /** Returns a string describing the type of this expression. */
 public fun Expression<*>.type(): Expression<ExpressionType> = call("typeof", this)
@@ -97,7 +97,7 @@ public fun Expression<*>.asPadding(): Expression<DpPaddingValue> =
  * In case this expression is not a string, each of the [fallbacks] is evaluated in order until a
  * string is obtained. If none of the inputs are strings, the expression is an error. A missing
  * property is a null input and needs a fallback. Where the map property accepts a null,
- * [cast][org.maplibre.compose.expression.ast.Expression.cast] to a nullable type instead.
+ * [cast][org.maplibre.compose.expression.Expression.cast] to a nullable type instead.
  */
 public fun Expression<*>.asString(vararg fallbacks: Expression<*>): Expression<StringValue> =
   call("string", this, *fallbacks)
@@ -116,11 +116,9 @@ public fun <T : EnumValue> Expression<*>.asEnum(
   vararg fallbacks: Expression<*>,
 ): Expression<T> {
   val entries = const(type.entries)
-  val conditions =
-    (listOf(this) + fallbacks).map { candidate ->
-      condition(entries.contains(candidate), candidate)
-    }
-  return switch(conditions, fallback = nil()).asString().cast()
+  val branches =
+    (listOf(this) + fallbacks).map { candidate -> branch(entries.contains(candidate), candidate) }
+  return case(branches, fallback = nil()).asString().cast()
 }
 
 /**
@@ -129,7 +127,7 @@ public fun <T : EnumValue> Expression<*>.asEnum(
  * In case this expression is not a number, each of the [fallbacks] is evaluated in order until a
  * number is obtained. If none of the inputs are numbers, the expression is an error. A missing
  * property is a null input and needs a fallback. Where the map property accepts a null,
- * [cast][org.maplibre.compose.expression.ast.Expression.cast] to a nullable type instead.
+ * [cast][org.maplibre.compose.expression.Expression.cast] to a nullable type instead.
  */
 public fun Expression<*>.asNumber(vararg fallbacks: Expression<*>): Expression<FloatValue> =
   call("number", this, *fallbacks)
@@ -140,7 +138,7 @@ public fun Expression<*>.asNumber(vararg fallbacks: Expression<*>): Expression<F
  * In case this expression is not a boolean, each of the [fallbacks] is evaluated in order until a
  * boolean is obtained. If none of the inputs are booleans, the expression is an error. A missing
  * property is a null input and needs a fallback. Where the map property accepts a null,
- * [cast][org.maplibre.compose.expression.ast.Expression.cast] to a nullable type instead.
+ * [cast][org.maplibre.compose.expression.Expression.cast] to a nullable type instead.
  */
 public fun Expression<*>.asBoolean(vararg fallbacks: Expression<*>): Expression<BooleanValue> =
   call("boolean", this, *fallbacks)
@@ -151,7 +149,7 @@ public fun Expression<*>.asBoolean(vararg fallbacks: Expression<*>): Expression<
  * In case this expression is not a map, each of the [fallbacks] is evaluated in order until a map
  * is obtained. If none of the inputs are maps, the expression is an error. A missing property is a
  * null input and needs a fallback. Where the map property accepts a null,
- * [cast][org.maplibre.compose.expression.ast.Expression.cast] to a nullable type instead.
+ * [cast][org.maplibre.compose.expression.Expression.cast] to a nullable type instead.
  */
 public fun Expression<*>.asMap(vararg fallbacks: Expression<*>): Expression<MapValue<AnyValue>> =
   call("object", this, *fallbacks)
@@ -195,14 +193,14 @@ public fun collator(): Expression<CollatorValue> = call("collator", options())
  *   fallback locale. Use [resolvedLocale] to test the results of locale fallback behavior.
  */
 public fun collator(
-  caseSensitive: Boolean? = null,
-  diacriticSensitive: Boolean? = null,
+  caseSensitive: Boolean = false,
+  diacriticSensitive: Boolean = false,
   locale: String? = null,
 ): Expression<CollatorValue> =
   collator(
-    caseSensitive?.let { const(it) },
-    diacriticSensitive?.let { const(it) },
-    locale?.let { const(it) },
+    caseSensitive = if (caseSensitive) const(true) else null,
+    diacriticSensitive = if (diacriticSensitive) const(true) else null,
+    locale = locale?.let { const(it) },
   )
 
 /**
@@ -213,7 +211,7 @@ public fun collator(
  * @param minFractionDigits minimum fractional digits to include
  * @param maxFractionDigits maximum fractional digits to include
  */
-public fun Expression<NumberValue<*>>.formatToString(
+public fun Expression<NumberValue<*>>.numberFormat(
   locale: Expression<StringValue>? = null,
   currency: Expression<StringValue>? = null,
   minFractionDigits: Expression<IntValue>? = null,
@@ -231,7 +229,7 @@ public fun Expression<NumberValue<*>>.formatToString(
   )
 
 /** Converts this number to a string in the default locale. */
-public fun Expression<NumberValue<*>>.formatToString(): Expression<StringValue> =
+public fun Expression<NumberValue<*>>.numberFormat(): Expression<StringValue> =
   call("number-format", this, options())
 
 /**
@@ -242,13 +240,13 @@ public fun Expression<NumberValue<*>>.formatToString(): Expression<StringValue> 
  * @param minFractionDigits minimum fractional digits to include
  * @param maxFractionDigits maximum fractional digits to include
  */
-public fun Expression<NumberValue<*>>.formatToString(
+public fun Expression<NumberValue<*>>.numberFormat(
   locale: String? = null,
   currency: String? = null,
   minFractionDigits: Int? = null,
   maxFractionDigits: Int? = null,
 ): Expression<StringValue> =
-  formatToString(
+  numberFormat(
     locale?.let { const(it) },
     currency?.let { const(it) },
     minFractionDigits?.let { const(it) },

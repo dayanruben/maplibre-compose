@@ -4,14 +4,15 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.maplibre.compose.expression.ast.Expression
-import org.maplibre.compose.expression.ast.ExpressionContext
-import org.maplibre.compose.expression.ast.compile
+import org.maplibre.compose.expression.Expression
+import org.maplibre.compose.expression.compile
+import org.maplibre.compose.expression.internal.ExpressionContext
 import org.maplibre.compose.expression.value.ExpressionValue
+import org.maplibre.compose.layer.internal.LayerProperty
 import org.maplibre.compose.source.Source
-import org.maplibre.compose.style.LayerDefinition
 import org.maplibre.compose.style.TransitionOptions
-import org.maplibre.compose.style.toTransitionJson
+import org.maplibre.compose.style.internal.LayerDefinition
+import org.maplibre.compose.style.internal.toTransitionJson
 
 /** Builds engine-facing snapshots for reconciliation and real-engine tests. */
 internal class TestLayer(val id: String, private val type: String, source: Source? = null) {

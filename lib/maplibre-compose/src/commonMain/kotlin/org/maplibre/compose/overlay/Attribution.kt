@@ -52,11 +52,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import be.digitalia.compose.htmlconverter.HtmlStyle
-import be.digitalia.compose.htmlconverter.htmlToAnnotatedString
 import kotlinx.coroutines.flow.filter
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -65,11 +62,11 @@ import org.maplibre.compose.generated.Res
 import org.maplibre.compose.generated.attribution
 import org.maplibre.compose.generated.info
 import org.maplibre.compose.map.LocalMapState
-import org.maplibre.compose.map.MapStyleState
 import org.maplibre.compose.overlay.internal.horizontal
 import org.maplibre.compose.overlay.internal.reverse
 import org.maplibre.compose.overlay.internal.toArrangement
 import org.maplibre.compose.overlay.internal.vertical
+import org.maplibre.compose.style.MapStyleState
 
 /**
  * Info button from which an attribution popup text is expanded. This version retracts when the user
@@ -94,7 +91,7 @@ import org.maplibre.compose.overlay.internal.vertical
  *   the given alignment
  */
 @Composable
-public fun ExpandingAttributionButton(
+public fun BasicExpandingAttributionButton(
   modifier: Modifier = Modifier,
   contentAlignment: Alignment = Alignment.BottomEnd,
   toggleButton: @Composable (onClick: () -> Unit) -> Unit = AttributionDefaults.button,
@@ -108,7 +105,7 @@ public fun ExpandingAttributionButton(
   var expanded by remember { mutableStateOf(true) }
   val currentMapState =
     checkNotNull(LocalMapState.current) {
-      "ExpandingAttributionButton must be inside a MaplibreMap overlay"
+      "BasicExpandingAttributionButton must be inside a MaplibreMap overlay"
     }
 
   // Dismiss when a gesture starts, not on every camera update: a tap to expand during a gesture
@@ -188,7 +185,7 @@ public fun ExpandingAttributionButton(
  *   this is `true`.
  */
 @Composable
-public fun AttributionLinks(
+public fun BasicAttributionLinks(
   attributions: List<String>,
   modifier: Modifier = Modifier,
   textStyle: TextStyle = AttributionDefaults.ContentTextStyle,
@@ -198,13 +195,7 @@ public fun AttributionLinks(
 ) {
   val texts =
     remember(attributions, linkStyles) {
-      attributions.map { html ->
-        htmlToAnnotatedString(
-          html = html,
-          compactMode = true,
-          style = HtmlStyle(indentUnit = TextUnit.Unspecified, textLinkStyles = linkStyles),
-        )
-      }
+      attributions.map { html -> parseAttributionHtml(html, linkStyles = linkStyles) }
     }
   FlowRow(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(spacing)) {
     texts.forEach {
@@ -227,6 +218,10 @@ public fun AttributionLinks(
 public fun MapStyleState.attributions(): List<String> =
   sources.map { it.attributionHtml }.filter { it.isNotEmpty() }.distinct()
 
+/**
+ * Default values, icons, and styles for [BasicExpandingAttributionButton] and
+ * [BasicAttributionLinks].
+ */
 public object AttributionDefaults {
   /** Reads over both light and dark basemaps, in the absence of a theme to draw colors from. */
   public val ContainerColor: Color = Color.White.copy(alpha = 0.75f)
@@ -263,9 +258,10 @@ public object AttributionDefaults {
 
   public val content: @Composable (attributions: List<String>, textStyle: TextStyle) -> Unit =
     { attributions, textStyle ->
-      AttributionLinks(attributions, textStyle = textStyle)
+      BasicAttributionLinks(attributions, textStyle = textStyle)
     }
 
+  /** Default style when the attribution pill is expanded. */
   public fun expandedStyle(): AttributionStyle =
     AttributionStyle(containerColor = ContainerColor, contentColor = ContentColor)
 
@@ -281,6 +277,7 @@ public object AttributionDefaults {
   public val collapse: (Alignment) -> ExitTransition = { shrinkOut(shrinkTowards = it) }
 }
 
+/** Visual styling for [BasicExpandingAttributionButton]. */
 @Immutable
 public data class AttributionStyle(
   /** Color of the attribution container. */

@@ -6,7 +6,9 @@ import java.net.URISyntaxException
 import java.nio.file.Paths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.maplibre.compose.internal.redactUrl
 import org.maplibre.compose.map.internal.desktop.desktopUserCacheDirectory
+import org.maplibre.compose.source.internal.copyPackagedFile
 
 /** Copies are stored under `maplibre-compose/mbtiles` in the per-user cache directory. */
 internal actual suspend fun localMbtilesPath(uri: String): String =
@@ -27,7 +29,7 @@ internal suspend fun desktopMbtilesPath(uri: String, directory: File): String =
       try {
         URI(uri)
       } catch (error: URISyntaxException) {
-        throw IllegalArgumentException("'$uri' is not a URI", error)
+        throw IllegalArgumentException("${redactUrl(uri)} is not a URI", error)
       }
     if (parsed.scheme.equals("file", ignoreCase = true)) {
       return@withContext Paths.get(parsed).toAbsolutePath().toString()
@@ -44,11 +46,12 @@ internal suspend fun desktopMbtilesPath(uri: String, directory: File): String =
 
 /** Requires [uri] to be a `jar:file:` URI whose jar exists. */
 private fun requireJarOnDisk(uri: URI) {
-  val rejection = "mbtilesUrl reads a file: URI or a jar: entry in a jar on disk, not '$uri'"
+  val rejection =
+    "mbtilesUrl reads a file: URI or a jar: entry in a jar on disk, not ${redactUrl(uri.toString())}"
   require(uri.scheme.equals("jar", ignoreCase = true)) { rejection }
   val jar = runCatching {
     File(URI(uri.rawSchemeSpecificPart.substringBefore("!/")))
   }
     .getOrElse { throw IllegalArgumentException(rejection, it) }
-  require(jar.isFile) { "'$uri' names a jar that does not exist: $jar" }
+  require(jar.isFile) { "${redactUrl(uri.toString())} names a jar that does not exist" }
 }

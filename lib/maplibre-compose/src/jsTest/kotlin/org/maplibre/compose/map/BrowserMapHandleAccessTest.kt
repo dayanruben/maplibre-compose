@@ -11,9 +11,11 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import org.maplibre.compose.layer.BackgroundLayer
+import org.maplibre.compose.map.internal.MapExtent
 import org.maplibre.compose.source.GeoJsonData
 import org.maplibre.compose.source.GeoJsonSource
 import org.maplibre.compose.style.BaseStyle
+import org.maplibre.compose.style.StyleLoadState
 import org.maplibre.compose.testing.MapTestResult
 import org.maplibre.compose.testing.WebMapFixture
 import org.maplibre.compose.testing.declare
@@ -71,7 +73,11 @@ class BrowserMapHandleAccessTest {
           GeoJsonData.JsonString("""{"type":"FeatureCollection","features":[]}"""),
         ),
       )
-      fixture.declare { BackgroundLayer("above", visible = true) }
+      fixture.declare {
+        BackgroundLayer("above") {
+          visible = true
+        }
+      }
       assertEquals(StyleLoadState.Ready, fixture.state.style.loadState)
       // A layer added through the platform map is not reflected in the published layers.
       assertEquals(listOf("above"), fixture.state.style.layers.map { it.id })

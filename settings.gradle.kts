@@ -31,6 +31,13 @@ dependencyResolutionManagement {
     maven("https://developer.huawei.com/repo/") {
       content { includeGroupAndSubgroups("com.huawei") }
     }
+    ivy("https://raw.githubusercontent.com") {
+      patternLayout {
+        artifact("/[organisation]/[module]/[revision]/src/reference/v8.[ext]")
+      }
+      metadataSources { artifact() }
+      content { includeModule("maplibre", "maplibre-style-spec") }
+    }
   }
 }
 
@@ -50,6 +57,7 @@ include(
   ":lib",
   ":lib:maplibre-compose",
   ":lib:maplibre-compose-material3",
+  ":lib:maplibre-compose-nucleus",
   ":lib:maplibre-compose-runtime-android",
   ":lib:location",
   ":lib:location-runtime-gms",

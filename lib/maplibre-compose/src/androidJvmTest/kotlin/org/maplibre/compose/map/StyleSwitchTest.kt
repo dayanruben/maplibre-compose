@@ -23,12 +23,14 @@ import org.maplibre.compose.layer.BackgroundLayer
 import org.maplibre.compose.layer.CircleLayer
 import org.maplibre.compose.layer.FillLayer
 import org.maplibre.compose.map.internal.FfiTestPlatform
+import org.maplibre.compose.map.internal.MapSession
 import org.maplibre.compose.map.internal.runFfiComposeUiTest
 import org.maplibre.compose.map.internal.setFfiTestMapContent
-import org.maplibre.compose.resource.MapResourceProvider
+import org.maplibre.compose.network.MapResourceProvider
 import org.maplibre.compose.source.GeoJsonData
 import org.maplibre.compose.source.rememberGeoJsonSource
 import org.maplibre.compose.style.BaseStyle
+import org.maplibre.compose.style.StyleLoadState
 import org.maplibre.spatialk.geojson.FeatureCollection
 import org.maplibre.spatialk.geojson.Geometry
 import org.maplibre.spatialk.geojson.Point
@@ -73,14 +75,20 @@ class StyleSwitchTest {
         runtime.createMapState(baseStyle = Styles[0].base) {
           val points = rememberGeoJsonSource(data = GeoJsonData.Features(pointAt(longitude = 0.0)))
           // Two layers on one source at different anchors, so the re-add order matters.
-          CircleLayer(id = "user-circles", source = points, color = const(Color.Red))
+          CircleLayer(id = "user-circles", source = points) {
+            color = const(Color.Red)
+          }
           Anchor.At(anchorFor(style)) {
-            FillLayer(id = "user-fill", source = points, color = const(Color.Blue))
+            FillLayer(id = "user-fill", source = points) {
+              color = const(Color.Blue)
+            }
             // Comes and goes across the rotation, covering removal of a layer that was added
             // against
             // a different base style.
             if (extraLayer) {
-              FillLayer(id = "user-extra", source = points, color = const(Color.Green))
+              FillLayer(id = "user-extra", source = points) {
+                color = const(Color.Green)
+              }
             }
           }
         }
@@ -125,12 +133,9 @@ class StyleSwitchTest {
         runtime.createMapState(baseStyle = SlotStyles[0]) {
           val points = rememberGeoJsonSource(data = GeoJsonData.Features(pointAt(longitude = 0.0)))
           Anchor.Below("base-slot") {
-            FillLayer(
-              id = "user-anchored",
-              source = points,
-              sourceLayer = sourceLayer,
-              color = const(Color.Blue),
-            )
+            FillLayer(id = "user-anchored", source = points, sourceLayer = sourceLayer) {
+              color = const(Color.Blue)
+            }
           }
         }
 
@@ -189,7 +194,9 @@ class StyleSwitchTest {
         runtime.createMapState(baseStyle = InitialStyle) {
           if (showLatestLayer) {
             Anchor.Below("base-c") {
-              BackgroundLayer(id = "user-latest", color = const(Color.Blue))
+              BackgroundLayer(id = "user-latest") {
+                color = const(Color.Blue)
+              }
             }
           }
         }

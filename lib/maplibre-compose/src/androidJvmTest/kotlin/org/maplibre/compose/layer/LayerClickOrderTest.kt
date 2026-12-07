@@ -146,34 +146,34 @@ class LayerClickOrderTest {
           val source = rememberGeoJsonSource(data = GeoJsonData.JsonString(WorldPolygon))
 
           val front: @Composable () -> Unit = {
-            FillLayer(
-              id = Front,
-              source = source,
-              color = const(Color.Red),
-              onClick = {
-                clicked += Front
-                frontResult
-              },
-              onLongClick = {
-                longClicked += Front
-                frontResult
-              },
-            )
+            FillLayer(id = Front, source = source) {
+              color = const(Color.Red)
+              interactions {
+                onClick {
+                  clicked += Front
+                  frontResult
+                }
+                onLongClick {
+                  longClicked += Front
+                  frontResult
+                }
+              }
+            }
           }
           val back: @Composable () -> Unit = {
-            FillLayer(
-              id = Back,
-              source = source,
-              color = const(Color.Blue),
-              onClick = {
-                clicked += Back
-                ClickResult.Consume
-              },
-              onLongClick = {
-                longClicked += Back
-                ClickResult.Consume
-              },
-            )
+            FillLayer(id = Back, source = source) {
+              color = const(Color.Blue)
+              interactions {
+                onClick {
+                  clicked += Back
+                  ClickResult.Consume
+                }
+                onLongClick {
+                  longClicked += Back
+                  ClickResult.Consume
+                }
+              }
+            }
           }
 
           if (composeFrontLayerFirst) {

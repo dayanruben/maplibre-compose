@@ -19,11 +19,12 @@ kotlin {
 dependencies {
   implementation(project(":demo-app:common"))
   implementation(project(":lib:maplibre-compose"))
+  implementation(project(":lib:maplibre-compose-nucleus"))
   implementation(libs.jetbrains.compose.material3)
   implementation(libs.nucleus.application)
-  implementation(libs.nucleus.decoratedWindowTao)
+  implementation(libs.nucleus.windowRuntime)
 
-  runtimeOnly(compose.desktop.currentOs)
+  runtimeOnly(libs.jetbrains.compose.desktop)
   runtimeOnly(project(":lib:${desktopHostPlatform.runtimeArtifactId}"))
 }
 

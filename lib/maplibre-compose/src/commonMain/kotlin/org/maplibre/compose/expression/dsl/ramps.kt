@@ -1,8 +1,10 @@
 package org.maplibre.compose.expression.dsl
 
+import kotlinx.library.watchdog.ExemptionReason
+import kotlinx.library.watchdog.IntentionallyPairOrTriple
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
-import org.maplibre.compose.expression.ast.Expression
+import org.maplibre.compose.expression.Expression
 import org.maplibre.compose.expression.value.ColorValue
 import org.maplibre.compose.expression.value.ExpressionValue
 import org.maplibre.compose.expression.value.FloatValue
@@ -24,6 +26,10 @@ import org.maplibre.compose.expression.value.InterpolatableValue
 public fun <T : ExpressionValue?> step(
   input: Expression<FloatValue>,
   fallback: Expression<T>,
+  @IntentionallyPairOrTriple(
+    reason = ExemptionReason.API_DESIGN,
+    description = "Matches Kotlin's `input to output` stop DSL syntax.",
+  )
   vararg stops: Pair<Number, Expression<T>>,
 ): Expression<T> = call("step", listOf(input, fallback) + stopArguments(stops))
 
@@ -56,6 +62,10 @@ private fun stopArguments(stops: Array<out Pair<Number, Expression<*>>>): List<E
 public fun <T, V : InterpolatableValue<T>> interpolate(
   type: Interpolation,
   input: Expression<FloatValue>,
+  @IntentionallyPairOrTriple(
+    reason = ExemptionReason.API_DESIGN,
+    description = "Matches Kotlin's `input to output` stop DSL syntax.",
+  )
   vararg stops: Pair<Number, Expression<V>>,
 ): Expression<V> = call("interpolate", listOf(verbatim(type.json), input) + stopArguments(stops))
 
@@ -83,6 +93,10 @@ public fun <T, V : InterpolatableValue<T>> interpolate(
 public fun interpolateHcl(
   type: Interpolation,
   input: Expression<FloatValue>,
+  @IntentionallyPairOrTriple(
+    reason = ExemptionReason.API_DESIGN,
+    description = "Matches Kotlin's `input to output` stop DSL syntax.",
+  )
   vararg stops: Pair<Number, Expression<ColorValue>>,
 ): Expression<ColorValue> =
   call("interpolate-hcl", listOf(verbatim(type.json), input) + stopArguments(stops))
@@ -97,13 +111,53 @@ public fun interpolateHcl(
 public fun interpolateLab(
   type: Interpolation,
   input: Expression<FloatValue>,
+  @IntentionallyPairOrTriple(
+    reason = ExemptionReason.API_DESIGN,
+    description = "Matches Kotlin's `input to output` stop DSL syntax.",
+  )
   vararg stops: Pair<Number, Expression<ColorValue>>,
 ): Expression<ColorValue> =
   call("interpolate-lab", listOf(verbatim(type.json), input) + stopArguments(stops))
 
 /**
- * How [interpolate], [interpolateHcl], and [interpolateLab] compute values between stops. Create
- * one with [linear], [exponential], or [cubicBezier].
+ * Produces continuous, smooth results by interpolating between pairs of input and output values
+ * ([stops]), given the [input] value. Works like [interpolate], but the interpolation is performed
+ * in the Oklab color space.
+ *
+ * @param type The type of interpolation to use. Use [linear], [exponential], or [cubicBezier].
+ */
+public fun interpolateOklab(
+  type: Interpolation,
+  input: Expression<FloatValue>,
+  @IntentionallyPairOrTriple(
+    reason = ExemptionReason.API_DESIGN,
+    description = "Matches Kotlin's `input to output` stop DSL syntax.",
+  )
+  vararg stops: Pair<Number, Expression<ColorValue>>,
+): Expression<ColorValue> =
+  call("interpolate-oklab", listOf(verbatim(type.json), input) + stopArguments(stops))
+
+/**
+ * Produces continuous, smooth results by interpolating between pairs of input and output values
+ * ([stops]), given the [input] value. Works like [interpolate], but the interpolation is performed
+ * in the Oklch color space.
+ *
+ * @param type The type of interpolation to use. Use [linear], [exponential], or [cubicBezier].
+ */
+public fun interpolateOklch(
+  type: Interpolation,
+  input: Expression<FloatValue>,
+  @IntentionallyPairOrTriple(
+    reason = ExemptionReason.API_DESIGN,
+    description = "Matches Kotlin's `input to output` stop DSL syntax.",
+  )
+  vararg stops: Pair<Number, Expression<ColorValue>>,
+): Expression<ColorValue> =
+  call("interpolate-oklch", listOf(verbatim(type.json), input) + stopArguments(stops))
+
+/**
+ * How [interpolate], [interpolateHcl], [interpolateLab], [interpolateOklab], and [interpolateOklch]
+ * compute values between stops. Create one with [linear], [exponential], or [cubicBezier].
  */
 public data class Interpolation internal constructor(internal val json: JsonArray)
 

@@ -25,8 +25,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.maplibre.compose.camera.LocalViewport
 import org.maplibre.compose.map.LocalMapState
-import org.maplibre.compose.map.LocalViewport
 import org.maplibre.compose.map.MapState
 
 /**
@@ -78,6 +78,8 @@ public fun MapOverlayScope.include(overlay: MapOverlay) {
 public class MapOverlay(
   internal val content: @Composable @UiComposable MapOverlayScope.() -> Unit,
 ) {
+  override fun toString(): String = "MapOverlay()"
+
   public companion object {
     /** Gap between aligned overlay controls and the edge of the unobstructed map region. */
     public val Spacing: Dp = 8.dp
@@ -94,7 +96,7 @@ public class MapOverlay(
     public val AttributionOnly: MapOverlay = MapOverlay {
       DefaultControls {
         MaplibreLogo(Modifier.align(Alignment.BottomStart))
-        ExpandingAttributionButton(Modifier.align(Alignment.BottomEnd))
+        BasicExpandingAttributionButton(Modifier.align(Alignment.BottomEnd))
       }
     }
 
@@ -111,13 +113,13 @@ public class MapOverlay(
           "MapOverlay.Default must be included inside a MaplibreMap overlay"
         }
       DefaultControls {
-        DisappearingScaleBar(
+        BasicDisappearingScaleBar(
           metersPerDp = { mapState.viewport?.metersPerDpAtCenter ?: 0.0 },
           zoom = { mapState.cameraPosition.zoom },
           modifier = Modifier.align(Alignment.TopStart),
         )
 
-        DisappearingCompassButton(modifier = Modifier.align(Alignment.TopEnd))
+        BasicDisappearingCompassButton(modifier = Modifier.align(Alignment.TopEnd))
       }
       include(AttributionOnly)
     }
@@ -130,7 +132,7 @@ public class MapOverlay(
      */
     public val Full: MapOverlay = MapOverlay {
       include(Default)
-      DefaultControls { ZoomButtons(Modifier.align(Alignment.CenterEnd)) }
+      DefaultControls { BasicZoomButtons(Modifier.align(Alignment.CenterEnd)) }
     }
   }
 }
@@ -139,8 +141,8 @@ public class MapOverlay(
 internal fun MapOverlayHost(
   overlay: @Composable @UiComposable MapOverlayScope.() -> Unit,
   mapState: MapState,
-  viewportInsets: PaddingValues = PaddingValues(0.dp),
   modifier: Modifier = Modifier,
+  viewportInsets: PaddingValues = PaddingValues(0.dp),
 ) {
   val coordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
   CompositionLocalProvider(

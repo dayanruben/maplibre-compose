@@ -6,7 +6,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import kotlin.concurrent.Volatile
@@ -26,20 +25,31 @@ import org.maplibre.compose.camera.CameraMoveReason
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.camera.CameraUpdate
 import org.maplibre.compose.camera.DpPadding
+import org.maplibre.compose.camera.LocalViewport
 import org.maplibre.compose.camera.Viewport
 import org.maplibre.compose.camera.internal.CameraCommandGuard
 import org.maplibre.compose.camera.internal.CameraInputAuthority
-import org.maplibre.compose.expression.ast.Expression
+import org.maplibre.compose.expression.Expression
 import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.expression.value.BooleanValue
 import org.maplibre.compose.interaction.internal.MapInputAttachment
 import org.maplibre.compose.interaction.internal.RecognizedMapInput
 import org.maplibre.compose.internal.formatToString
+import org.maplibre.compose.map.internal.FeatureQuery
+import org.maplibre.compose.map.internal.MapAttachmentAuthority
+import org.maplibre.compose.map.internal.MapLifecycleAuthority
+import org.maplibre.compose.map.internal.MapSession
+import org.maplibre.compose.map.internal.MapSessionCallbacks
+import org.maplibre.compose.map.internal.MapStateCallbacks
+import org.maplibre.compose.map.internal.MapStyleAuthority
 import org.maplibre.compose.map.internal.positions
-import org.maplibre.compose.source.toFilterJson
+import org.maplibre.compose.source.internal.toFilterJson
 import org.maplibre.compose.style.BaseStyle
-import org.maplibre.compose.style.scaledBy
-import org.maplibre.compose.style.systemAnimatorDurationScale
+import org.maplibre.compose.style.MapStyleState
+import org.maplibre.compose.style.MissingImageResolver
+import org.maplibre.compose.style.StyleOptions
+import org.maplibre.compose.style.internal.scaledBy
+import org.maplibre.compose.style.internal.systemAnimatorDurationScale
 import org.maplibre.spatialk.geojson.BoundingBox
 import org.maplibre.spatialk.geojson.Feature
 import org.maplibre.spatialk.geojson.Geometry
@@ -171,9 +181,9 @@ internal constructor(
 
   suspend fun queryRenderedFeaturesByLayer(
     offset: DpOffset,
-    hitPadding: Map<String, Dp>,
-  ): Map<String, List<Feature<Geometry, JsonObject?>>> = afterViewport {
-    session.queryRenderedFeaturesByLayer(offset, hitPadding)
+    queries: Set<FeatureQuery>,
+  ): Map<FeatureQuery, List<Feature<Geometry, JsonObject?>>> = afterViewport {
+    session.queryRenderedFeaturesByLayer(offset, queries)
   }
 
   internal fun updateViewport(value: Viewport?) {
@@ -243,6 +253,7 @@ internal constructor(
   internal val runtime: MapRuntime,
   cameraPosition: CameraPosition,
   baseStyle: BaseStyle,
+  styleOptions: StyleOptions = StyleOptions(),
   content: @Composable @MaplibreComposable () -> Unit,
 ) {
   internal val styleContent: @Composable @MaplibreComposable () -> Unit = {
@@ -255,7 +266,7 @@ internal constructor(
   }
   internal val lifecycle =
     MapLifecycleAuthority(this, runtime.physicalScope, runtime.mainDispatcher, runtime.mainThread)
-  internal val styleAuthority = MapStyleAuthority(lifecycle, runtime, baseStyle)
+  internal val styleAuthority = MapStyleAuthority(lifecycle, runtime, baseStyle, styleOptions)
   public val style: MapStyleState = styleAuthority.style
   internal val gestureAuthority = CameraInputAuthority(this)
   internal val attachmentAuthority =
@@ -333,7 +344,7 @@ internal constructor(
    * events require an attached surface.
    *
    * Events are emitted on the main thread after the state they describe has been updated, so a
-   * collector may call map commands such as [StyleImages.set].
+   * collector may call map commands such as [org.maplibre.compose.style.StyleImages.set].
    */
   public val events: Flow<MapEvent> = attachmentAuthority.events
 

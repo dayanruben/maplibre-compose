@@ -37,6 +37,7 @@ import org.maplibre.compose.map.internal.MapFrame
 import org.maplibre.compose.map.internal.MapHostSession
 import org.maplibre.compose.map.internal.MapRenderBackend
 import org.maplibre.compose.map.internal.MapRenderer
+import org.maplibre.compose.map.internal.MapViewOptions
 import org.maplibre.compose.map.internal.TestLatch
 import org.maplibre.compose.map.internal.runPlainComposeUiTest
 import org.maplibre.compose.style.BaseStyle
@@ -254,7 +255,7 @@ class AppleMapPresentationTest {
                   AppleMapPresentation(state, MapPresentationOwnerToken(), MapViewOptions())
                 }
               DisposableEffect(presentation) { onDispose { presentation.close() } }
-              presentation.Content { _, _, _ -> }
+              presentation.content { _, _, _ -> }
             }
           }
         }
@@ -341,7 +342,9 @@ internal class AppleFixture : AutoCloseable {
       val current = color
       val density = LocalDensity.current
       val direction = LocalLayoutDirection.current
-      BackgroundLayer("background", color = const(current))
+      BackgroundLayer("background") {
+        color = const(current)
+      }
       SideEffect {
         composedColor = current
         composedDensity = density

@@ -15,8 +15,15 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import js.numbers.JsNumbers.toKotlinDouble
 import org.maplibre.compose.ExperimentalMaplibreComposeApi
+import org.maplibre.compose.camera.CameraConstraints
 import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.map.internal.MapRenderBackend
+import org.maplibre.compose.map.internal.MapViewOptions
+import org.maplibre.compose.map.internal.StandaloneComposition
+import org.maplibre.compose.map.internal.StandalonePresentationState
+import org.maplibre.compose.map.internal.WebMapSurface
+import org.maplibre.compose.map.internal.browserPixelRatio
+import org.maplibre.compose.map.internal.mapPresentation
 import web.animations.cancelAnimationFrame
 import web.animations.requestAnimationFrame
 import web.dom.document
@@ -131,7 +138,7 @@ public class WebMapPresentation(
             LocalDensity provides Density(density),
             LocalLayoutDirection provides direction,
           ) {
-            MapPresentation(MapRenderBackend.OpenGl, state, owner, options) {
+            mapPresentation(MapRenderBackend.OpenGl, state, owner, options) {
               session,
               _,
               canPresentFrames ->
@@ -217,7 +224,11 @@ public class WebMapPresentation(
      * Detaches the map. Style composition and camera state survive until the presentation closes.
      */
     override fun close(): Unit = presentation.detach(this)
+
+    override fun toString(): String = "WebMapPresentation.ContainerBinding()"
   }
+
+  override fun toString(): String = "WebMapPresentation(state=$state)"
 }
 
 private fun post(action: () -> Unit) {

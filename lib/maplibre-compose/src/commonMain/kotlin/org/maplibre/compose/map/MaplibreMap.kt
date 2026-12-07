@@ -13,7 +13,12 @@ import androidx.compose.ui.UiComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
+import org.maplibre.compose.camera.CameraConstraints
 import org.maplibre.compose.interaction.MapInteractions
+import org.maplibre.compose.map.internal.MapInputHost
+import org.maplibre.compose.map.internal.MapViewOptions
+import org.maplibre.compose.map.internal.mapPresentationHostIdentity
+import org.maplibre.compose.map.internal.rememberComposeMapPresentation
 import org.maplibre.compose.overlay.MapOverlay
 import org.maplibre.compose.overlay.MapOverlayHost
 import org.maplibre.compose.overlay.MapOverlayScope
@@ -66,7 +71,7 @@ public fun MaplibreMap(
     )
   key(state, presentationHostIdentity) {
     val presentation = rememberComposeMapPresentation(state, presentationOwner, mapViewOptions)
-    MapInputHost(modifier.fillMaxSize(), state, mapViewOptions, presentation) {
+    MapInputHost(state, mapViewOptions, presentation, modifier.fillMaxSize()) {
       MapOverlayHost(
         overlay = overlay,
         mapState = state,

@@ -366,22 +366,21 @@ private class SurfaceMapFixture(val runtime: MapRuntime) {
           LocalDensity.current.fontScale > 1f -> Color.Yellow
           else -> color
         }
-      BackgroundLayer(
-        "color",
-        color = const(background),
-      )
+      BackgroundLayer("color") {
+        color = const(background)
+      }
       if (showPoint) {
-        CircleLayer(
-          "point",
-          source = rememberGeoJsonSource(GeoJsonData.JsonString(Point)),
-          color = const(Color.Green),
-          radius = const(12.dp),
-          onClick = { features ->
-            clickOrder += "layer"
-            clickedFeatures += features.size
-            ClickResult.Consume
-          },
-        )
+        CircleLayer("point", source = rememberGeoJsonSource(GeoJsonData.JsonString(Point))) {
+          color = const(Color.Green)
+          radius = const(12.dp)
+          interactions {
+            onClick { event ->
+              clickOrder += "layer"
+              clickedFeatures += event.hits.size
+              ClickResult.Consume
+            }
+          }
+        }
       }
     }
   private val lifecycleOwner =

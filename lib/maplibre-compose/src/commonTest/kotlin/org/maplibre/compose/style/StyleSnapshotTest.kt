@@ -6,12 +6,15 @@ import kotlin.test.assertFailsWith
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.maplibre.compose.layer.Anchor
+import org.maplibre.compose.style.internal.LayerDefinition
+import org.maplibre.compose.style.internal.SourceDefinition
+import org.maplibre.compose.style.internal.StyleSnapshot
 
 class StyleSnapshotTest {
   @Test
   fun a_revision_rejects_a_resource_id_declared_twice() {
     val source = SourceDefinition.Json("duplicate", buildJsonObject { put("type", "vector") })
-    val layer = StyleSnapshot.Layer(LayerDefinition(layerJson("twice")), Anchor.Top, null, null)
+    val layer = StyleSnapshot.Layer(LayerDefinition(layerJson("twice")), Anchor.Top)
 
     assertEquals(
       "Source ID 'duplicate' is declared more than once",

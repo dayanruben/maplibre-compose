@@ -2,10 +2,15 @@ package org.maplibre.compose.source
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.reflect.KClass
 import kotlinx.serialization.json.JsonObject
 import org.maplibre.compose.internal.formatToString
-import org.maplibre.compose.style.LocalStyleNode
-import org.maplibre.compose.style.SourceDefinition
+import org.maplibre.compose.source.internal.attributionHtmlOrEmpty
+import org.maplibre.compose.source.internal.styleSpecTypeOrNull
+import org.maplibre.compose.style.internal.LocalStyleNode
+import org.maplibre.compose.style.internal.SourceDefinition
 
 /**
  * A data source for map data.
@@ -101,25 +106,33 @@ internal class UnmodeledVectorSource(id: String, private val json: JsonObject) :
  * @throws IllegalStateException if the source is not a [T].
  */
 @Composable
-public inline fun <reified T : Source> getBaseSource(id: String): T? {
-  val source = baseSourceOrNull(id) ?: return null
-  check(source is T) {
-    "Base source '$id' is a ${source::class.simpleName}, not a ${T::class.simpleName}"
-  }
-  return source
-}
+public inline fun <reified T : Source> getBaseSource(id: String): T? =
+  baseSourceOrNull(id, T::class)
 
 @PublishedApi
 @Composable
-internal fun baseSourceOrNull(id: String): Source? {
-  val node = LocalStyleNode.current
-  return remember(node, id) { node.getBaseSource(id) }
+internal fun <T : Source> baseSourceOrNull(id: String, type: KClass<T>): T? {
+  val node =
+    checkNotNull(LocalStyleNode.current) {
+      "getBaseSource must be called inside a map style composition"
+    }
+  val source = remember(node, id) { node.getBaseSource(id) } ?: return null
+  check(type.isInstance(source)) {
+    "Base source '$id' is a ${source::class.simpleName}, not a ${type.simpleName}"
+  }
+  @Suppress("UNCHECKED_CAST")
+  return source as T
 }
 
+@OptIn(ExperimentalAtomicApi::class) private val externalSourceIds = AtomicLong(0L)
+
+@OptIn(ExperimentalAtomicApi::class)
 @Composable
 internal fun <T : Source> rememberUserSource(factory: (String) -> T): T {
   val node = LocalStyleNode.current
-  val id = remember(node) { node.nextSourceId() }
+  val id =
+    if (node != null) remember(node) { node.nextSourceId() }
+    else remember { "__MAPLIBRE_COMPOSE_external_source_${externalSourceIds.fetchAndAdd(1L)}" }
   // Build a fresh description. No committed object is mutated by speculative composition.
   return remember(node, factory) { factory(id) }
 }

@@ -17,13 +17,14 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import org.maplibre.compose.expression.ast.CallArgument
-import org.maplibre.compose.expression.ast.Verbatim
-import org.maplibre.compose.expression.ast.compile
+import org.maplibre.compose.expression.CallArgument
+import org.maplibre.compose.expression.Verbatim
+import org.maplibre.compose.expression.compile
 import org.maplibre.compose.expression.dsl.call
 import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.expression.dsl.image
 import org.maplibre.compose.expression.value.ColorValue
+import org.maplibre.compose.layer.internal.LayerPropertyCompiler
 import org.maplibre.compose.map.FakeImageBitmap
 import org.maplibre.compose.style.TransitionOptions
 

@@ -3,7 +3,12 @@ package org.maplibre.compose.map
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ObjCClass
+import kotlinx.cinterop.objcPtr
+import kotlinx.cinterop.toLong
 import kotlinx.cinterop.useContents
+import kotlinx.library.watchdog.ExemptionReason
+import kotlinx.library.watchdog.IntentionallyWithoutToString
+import org.maplibre.nativeffi.NativePointer
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
 import platform.Metal.MTLPixelFormatBGRA8Unorm
@@ -13,7 +18,8 @@ import platform.UIKit.UIViewMeta
 
 /**
  * A UIKit map surface backed by [presentation]. Add it to your view hierarchy and size it with
- * UIKit layout. Its window supplies the display scale, including on a CarPlay display.
+ * UIKit layout. Its window supplies the display scale and frame pacing, including on a CarPlay
+ * display.
  *
  * The view attaches its Metal layer while it has a window and a positive size, and detaches when
  * removed or given an empty size. It does not own the presentation: the host controls activation
@@ -24,11 +30,16 @@ import platform.UIKit.UIViewMeta
  * [AppleMapPresentation.state]. Compose's [MaplibreMap] supplies its own input handling. Create and
  * use this view on the main thread.
  */
+@IntentionallyWithoutToString(
+  reason = ExemptionReason.INTEROP,
+  description = "UIView inherits from NSObject, where Kotlin/Native forbids overriding toString().",
+)
 public class MaplibreMapView(
   public val presentation: AppleMapPresentation,
   frame: CValue<CGRect> = CGRectMake(0.0, 0.0, 0.0, 0.0),
 ) : UIView(frame) {
   private var binding: AppleMapPresentation.LayerBinding? = null
+  private var attachedScreen: NativePointer? = null
 
   private val metalLayer: CAMetalLayer
     get() = layer as CAMetalLayer
@@ -50,6 +61,9 @@ public class MaplibreMapView(
     updateLayer()
   }
 
+  override fun description(): String = "MaplibreMapView(presentation=$presentation)"
+
+  @OptIn(BetaInteropApi::class)
   private fun updateLayer() {
     val screen = window?.screen
     val width = bounds.useContents { size.width }
@@ -65,8 +79,11 @@ public class MaplibreMapView(
     metalLayer.contentsScale = scale
     val physicalWidth = (width * scale).toInt().coerceAtLeast(1)
     val physicalHeight = (height * scale).toInt().coerceAtLeast(1)
+    val screenPointer = NativePointer.ofAddress(screen.objcPtr().toLong())
+    if (binding != null && attachedScreen != screenPointer) detach()
     val current = binding
     if (current == null) {
+      attachedScreen = screenPointer
       binding = presentation.attachLayer(metalLayer, physicalWidth, physicalHeight, scale.toFloat())
     } else {
       current.update(physicalWidth, physicalHeight, scale.toFloat())
@@ -74,6 +91,7 @@ public class MaplibreMapView(
   }
 
   internal fun detach() {
+    attachedScreen = null
     binding?.close()
     binding = null
   }

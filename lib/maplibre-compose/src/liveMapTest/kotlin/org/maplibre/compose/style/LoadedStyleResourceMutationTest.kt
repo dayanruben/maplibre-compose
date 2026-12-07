@@ -11,10 +11,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.maplibre.compose.layer.Anchor
 import org.maplibre.compose.layer.TestLayer
-import org.maplibre.compose.map.StyleLoadState
 import org.maplibre.compose.source.GeoJsonData
 import org.maplibre.compose.source.GeoJsonSource
 import org.maplibre.compose.source.GeoJsonSourceHandle
+import org.maplibre.compose.style.internal.StyleSnapshot
 import org.maplibre.compose.testing.MapTestResult
 import org.maplibre.compose.testing.captureWarnings
 import org.maplibre.compose.testing.createMapFixture
@@ -136,7 +136,7 @@ class LoadedStyleResourceMutationTest {
   private fun layerRevision(vararg layers: TestLayer, sources: List<GeoJsonSource> = emptyList()) =
     StyleSnapshot(
       sources = sources.map { it.definition() },
-      layers = layers.map { StyleSnapshot.Layer(it.definition(), Anchor.Top, null, null) },
+      layers = layers.map { StyleSnapshot.Layer(it.definition(), Anchor.Top) },
       images = emptyList(),
     )
 

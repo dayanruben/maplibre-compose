@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import org.maplibre.compose.expression.ast.Expression
+import org.maplibre.compose.expression.Expression
 import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.expression.dsl.image
 import org.maplibre.compose.expression.value.FloatValue
@@ -22,9 +22,9 @@ import org.maplibre.compose.map.internal.runPlainComposeUiTest
 import org.maplibre.compose.source.GeoJsonData
 import org.maplibre.compose.source.Source
 import org.maplibre.compose.source.rememberGeoJsonSource
-import org.maplibre.compose.style.BaseStyleContext
-import org.maplibre.compose.style.StyleSnapshot
-import org.maplibre.compose.style.rememberStyleComposition
+import org.maplibre.compose.style.internal.BaseStyleContext
+import org.maplibre.compose.style.internal.StyleSnapshot
+import org.maplibre.compose.style.internal.rememberStyleComposition
 
 @OptIn(ExperimentalTestApi::class)
 class GenericLayerCompositionTest {

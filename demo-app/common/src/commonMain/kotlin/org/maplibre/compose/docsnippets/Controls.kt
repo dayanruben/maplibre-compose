@@ -2,14 +2,17 @@
 
 package org.maplibre.compose.docsnippets
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,11 +30,11 @@ import org.maplibre.compose.demoapp.generated.filter_center_focus_24px
 import org.maplibre.compose.map.LocalMapState
 import org.maplibre.compose.map.MaplibreMap
 import org.maplibre.compose.map.rememberMapState
-import org.maplibre.compose.overlay.ExpandingAttributionButton
+import org.maplibre.compose.overlay.BasicExpandingAttributionButton
+import org.maplibre.compose.overlay.BasicPointerPinButton
 import org.maplibre.compose.overlay.GeographicLayout
 import org.maplibre.compose.overlay.MapOverlay
 import org.maplibre.compose.overlay.MaplibreLogo
-import org.maplibre.compose.overlay.PointerPinButton
 import org.maplibre.compose.overlay.include
 import org.maplibre.spatialk.geojson.Position
 
@@ -53,7 +56,7 @@ fun Controls() {
   MaplibreMap {
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
       MaplibreLogo(Modifier.align(Alignment.BottomStart))
-      ExpandingAttributionButton(
+      BasicExpandingAttributionButton(
         modifier = Modifier.align(Alignment.TopEnd),
         contentAlignment = Alignment.TopEnd,
       )
@@ -90,7 +93,7 @@ fun MapWithZoomLabel() {
 // #endregion map-context
 
 @Composable
-fun LocationOverlay(position: Position) {
+fun LocationOverlay(position: Position, onShowSchedule: () -> Unit) {
   // #region placedAt
   MaplibreMap {
     include(MapOverlay.Default)
@@ -99,7 +102,14 @@ fun LocationOverlay(position: Position) {
         Modifier.placedAt(position, alignment = Alignment.BottomCenter).padding(bottom = 8.dp),
       shape = RoundedCornerShape(8.dp),
     ) {
-      Text("Next sailing 12:40", Modifier.padding(8.dp))
+      Row(
+        modifier = Modifier.padding(start = 12.dp, top = 4.dp, end = 6.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text("Next sailing 12:40")
+        FilledTonalButton(onClick = onShowSchedule) { Text("Schedule") }
+      }
     }
   }
   // #endregion placedAt
@@ -113,7 +123,7 @@ fun OffScreenIndicator(position: Position) {
   MaplibreMap(state = mapState) {
     include(MapOverlay.Default)
     GeographicLayout(Modifier.safeDrawingPadding().padding(8.dp)) {
-      PointerPinButton(
+      BasicPointerPinButton(
         targetPosition = position,
         onClick = { scope.launch { mapState.animateCamera(CameraUpdate(center = position)) } },
       ) {

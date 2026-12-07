@@ -19,18 +19,19 @@ import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.maplibre.compose.camera.LocalViewport
 import org.maplibre.compose.interaction.ClickEvent
 import org.maplibre.compose.interaction.ClickResult
 import org.maplibre.compose.interaction.testClickEvent
+import org.maplibre.compose.interaction.testFeatureClickEvent
 import org.maplibre.compose.location.HeadingMeasurement
 import org.maplibre.compose.location.HeadingReference
 import org.maplibre.compose.location.LocationMeasurement
 import org.maplibre.compose.location.LocationState
-import org.maplibre.compose.map.LocalViewport
-import org.maplibre.compose.style.BaseStyleContext
-import org.maplibre.compose.style.StyleSnapshot
 import org.maplibre.compose.style.TransitionOptions
-import org.maplibre.compose.style.rememberStyleComposition
+import org.maplibre.compose.style.internal.BaseStyleContext
+import org.maplibre.compose.style.internal.StyleSnapshot
+import org.maplibre.compose.style.internal.rememberStyleComposition
 import org.maplibre.spatialk.geojson.Position
 import org.maplibre.spatialk.units.Bearing
 import org.maplibre.spatialk.units.Rotation
@@ -59,14 +60,15 @@ class LocationPuckCompositionTest {
                   null
                 },
             ) {
-              LocationPuckLayer(
+              BasicLocationPuckLayer(
                 id = "user",
                 location = location,
                 bearing = bearing,
                 bearingAccuracy = accuracy,
                 accuracyRadius = 20.meters,
-                locationTransition = TransitionOptions(2.seconds),
-              )
+              ) {
+                locationTransition = TransitionOptions(2.seconds)
+              }
             }
           },
         )
@@ -174,7 +176,7 @@ class LocationPuckCompositionTest {
           maybeStyle = Style,
           baseStyle = { it },
           content = {
-            LocationPuckLayer(id = "user", locationState = state)
+            BasicLocationPuckLayer(id = "user", locationState = state)
           },
         )
       LaunchedEffect(revision) { latest = revision }
@@ -215,43 +217,55 @@ class LocationPuckCompositionTest {
           maybeStyle = Style,
           baseStyle = { it },
           content = {
-            LocationPuckLayer(
-              id = "user",
-              locationState = locationState,
-              onClick =
-                if (enabled)
-                  ({
-                    calls += "click" to this
-                    ClickResult.Pass
-                  })
-                else null,
-              onLongClick = {
-                calls += "long" to this
-                ClickResult.Consume
-              },
-              onDoubleClick = {
-                calls += "double" to this
-                ClickResult.Consume
-              },
-              hitPadding = 12.dp,
-            )
+            BasicLocationPuckLayer(id = "user", locationState = locationState) {
+              interactions {
+                hitPadding = 12.dp
+                onClick(
+                  if (enabled) {
+                    { event ->
+                      calls += "click" to event
+                      ClickResult.Pass
+                    }
+                  } else {
+                    null
+                  },
+                )
+                onLongClick { event ->
+                  calls += "long" to event
+                  ClickResult.Consume
+                }
+                onDoubleClick { event ->
+                  calls += "double" to event
+                  ClickResult.Consume
+                }
+              }
+            }
           },
         )
       LaunchedEffect(revision) { latest = revision }
     }
     waitForIdle()
     val node = checkNotNull(latest).layers.single()
-    assertEquals(12.dp, node.hitPadding)
+    assertEquals(12.dp, node.interactions.hitPadding)
     val click = testClickEvent()
     val longClick = testClickEvent()
     val doubleClick = testClickEvent()
-    assertEquals(ClickResult.Pass, node.onClick!!(click, emptyList()))
-    assertEquals(ClickResult.Consume, node.onLongClick!!(longClick, emptyList()))
-    assertEquals(ClickResult.Consume, node.onDoubleClick!!(doubleClick, emptyList()))
+    assertEquals(
+      ClickResult.Pass,
+      node.interactions.onClick!!.onClick(testFeatureClickEvent(click)),
+    )
+    assertEquals(
+      ClickResult.Consume,
+      node.interactions.onLongClick!!.onClick(testFeatureClickEvent(longClick)),
+    )
+    assertEquals(
+      ClickResult.Consume,
+      node.interactions.onDoubleClick!!.onClick(testFeatureClickEvent(doubleClick)),
+    )
     assertEquals(listOf("click" to click, "long" to longClick, "double" to doubleClick), calls)
     runOnIdle { enabled = false }
     waitForIdle()
-    assertEquals(null, checkNotNull(latest).layers.single().onClick)
+    assertEquals(null, checkNotNull(latest).layers.single().interactions.onClick)
   }
 
   private companion object {

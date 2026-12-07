@@ -65,6 +65,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.maplibre.compose.MaplibreComposable
+import org.maplibre.compose.camera.CameraConstraints
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.interaction.ClickResult
@@ -73,6 +74,9 @@ import org.maplibre.compose.layer.BackgroundLayer
 import org.maplibre.compose.layer.Layer
 import org.maplibre.compose.layer.RasterLayer
 import org.maplibre.compose.map.internal.FfiTestPlatform
+import org.maplibre.compose.map.internal.MapLoadPlaceholderTag
+import org.maplibre.compose.map.internal.MapViewOptions
+import org.maplibre.compose.map.internal.mapPresentation
 import org.maplibre.compose.map.internal.performMouseInputOnUiThread
 import org.maplibre.compose.map.internal.performTouchInputOnUiThread
 import org.maplibre.compose.map.internal.runFfiComposeUiTest
@@ -81,6 +85,7 @@ import org.maplibre.compose.overlay.MapOverlay
 import org.maplibre.compose.overlay.include
 import org.maplibre.compose.source.RasterTileSource
 import org.maplibre.compose.style.BaseStyle
+import org.maplibre.compose.style.StyleLoadState
 import org.maplibre.compose.testing.RecordingList
 import org.maplibre.spatialk.geojson.Position
 
@@ -480,8 +485,9 @@ class MapCompositionTest {
               "shared-source",
               listOf("https://example.invalid/{z}/{x}/{y}.png"),
             ),
-          visible = true,
-        )
+        ) {
+          visible = true
+        }
         DisposableEffect(Unit) {
           evaluatorIdentities += evaluatorIdentity
           onDispose {}
@@ -536,7 +542,9 @@ class MapCompositionTest {
         val evaluatorIdentities = mutableSetOf<Any>()
         val content: @Composable @MaplibreComposable () -> Unit = {
           val evaluatorIdentity = remember { Any() }
-          BackgroundLayer(id = "shared-background", color = const(Color.Green))
+          BackgroundLayer(id = "shared-background") {
+            color = const(Color.Green)
+          }
           DisposableEffect(Unit) {
             evaluatorIdentities += evaluatorIdentity
             onDispose {}
@@ -550,7 +558,7 @@ class MapCompositionTest {
             state.style.loadState == StyleLoadState.Ready &&
             evaluatorIdentities.size == 1
         }
-        val snapshotter = runtime.createSnapshotter(BaseStyle.Empty, content)
+        val snapshotter = runtime.createSnapshotter(BaseStyle.Empty, content = content)
         val image = snapshotter.capture(DpSize(16.dp, 16.dp))
 
         assertEquals(16, image.width)
@@ -569,10 +577,9 @@ class MapCompositionTest {
         var latest by mutableStateOf(false)
         val state =
           runtime.createMapState(baseStyle = BaseStyle.Empty) {
-            BackgroundLayer(
-              id = if (latest) "latest-background" else "initial-background",
-              color = const(if (latest) Color.Blue else Color.Red),
-            )
+            BackgroundLayer(id = if (latest) "latest-background" else "initial-background") {
+              color = const(if (latest) Color.Blue else Color.Red)
+            }
           }
 
         setFfiTestMapContent(runtimeOptions, presentationCount = 2) {
@@ -644,7 +651,7 @@ class MapCompositionTest {
           CompositionLocalProvider(LocalDensity provides Density(scale)) {
             key(generation) {
               val owner = remember { MapPresentationOwnerToken() }
-              MapPresentation(backend, state, owner, MapViewOptions()) { _, _, canPresentFrames ->
+              mapPresentation(backend, state, owner, MapViewOptions()) { _, _, canPresentFrames ->
                 val firstReveal = remember { canPresentFrames }
                 DisposableEffect(Unit) {
                   firstReveals += firstReveal
@@ -729,7 +736,9 @@ class MapCompositionTest {
       var contentCompositions = 0
       val state =
         runtime.createMapState(baseStyle = BaseStyle.Empty) {
-          BackgroundLayer(id = "content-background", color = const(Color.Red))
+          BackgroundLayer(id = "content-background") {
+            color = const(Color.Red)
+          }
           DisposableEffect(Unit) {
             contentCompositions++
             onDispose {}

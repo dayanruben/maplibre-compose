@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
+import org.maplibre.compose.location.internal.HandlerExecutor
 import org.maplibre.spatialk.units.extensions.inMeters
 
 /**
@@ -64,6 +65,9 @@ internal constructor(context: Context, private val requester: AndroidLocationPer
   @MainThread override fun requestPermission(): Unit = requester.requestForegroundPermission()
 
   @MainThread override fun close(): Unit = requester.close()
+
+  override fun toString(): String =
+    "AndroidLocationProvider(backendId=$backendId, permission=${permission.value})"
 
   override fun updates(request: LocationRequest): Flow<LocationEvent> = callbackFlow {
     val collection = launch {

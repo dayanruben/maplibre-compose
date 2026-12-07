@@ -1,7 +1,7 @@
 package org.maplibre.compose.layer
 
 import androidx.compose.ui.graphics.Color
-import org.maplibre.compose.expression.ast.Expression
+import org.maplibre.compose.expression.Expression
 import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.expression.dsl.elevation
 import org.maplibre.compose.expression.dsl.heatmapDensity
@@ -11,6 +11,7 @@ import org.maplibre.compose.expression.value.ColorValue
 import org.maplibre.compose.expression.value.ListValue
 import org.maplibre.compose.expression.value.StringValue
 
+/** Default style expressions used by layer composables. */
 public object LayerDefaults {
   public val HeatmapColors: Expression<ColorValue> =
     interpolate(

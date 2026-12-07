@@ -48,28 +48,19 @@ this guide.
 
 ## 2. Naming
 
-- Name classes with nouns and functions with verbs. Avoid filler words such as
-  `Manager` and `Wrapper`.
+- Name classes with nouns and functions with verbs, avoiding filler words.
   [[3]](https://kotlinlang.org/docs/coding-conventions.html#choose-good-names)
-- Name composables that return `Unit` with PascalCase nouns. Name composables
-  that return a value like other functions.
-  [[1]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-api-guidelines.md#naming-unit-composable-functions-as-entities)
 - Start the name of a composable that remembers and returns a mutable object
   with `remember`.
   [[1]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-api-guidelines.md#naming-composable-functions-that-remember-the-objects-they-return)
-- Treat acronyms and initialisms as words in code, including two-letter ones and
-  ones with digits: `Maplibre`, `GeoJson`, `D3d11`. In prose and KDoc, use the
-  usual spelling: MapLibre, GeoJSON, UI. Departs from
-  [[3]](https://kotlinlang.org/docs/coding-conventions.html#naming-rules).
-- Use PascalCase for constants, singleton objects, and enum entries.
-  [[1]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-api-guidelines.md#singletons-constants-sealed-class-and-enum-class-values)
-  Departs from
-  [[3]](https://kotlinlang.org/docs/coding-conventions.html#property-names).
-- Start `CompositionLocal` names with `Local`.
-  [[1]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-api-guidelines.md#naming-compositionlocals)
+- In prose and KDoc, use the usual spelling for acronyms and initialisms:
+  MapLibre, GeoJSON, UI.
 - When the MapLibre style spec has a term for something, use it, in camel case.
-- In the expression DSL, write operators that take no arguments as functions,
-  not constants: `pi()`, not `PI`.
+- In the expression DSL, use Kotlin idioms where an idiom exists (`+`, `[]`,
+  `uppercase`, `asString`, `const`/`nil`), and fall back to MapLibre style-spec
+  names in camelCase otherwise (`case`, `match`, `rgb`, `rgba`, `toRgba`, `let`,
+  `numberFormat`). Write operators that take no arguments as functions, not
+  constants: `pi()`, not `PI`.
 - Name a component's defaults object after the component, with a `Defaults`
   suffix.
   [[2]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-component-api-guidelines.md#ComponentDefault-object)
@@ -78,10 +69,10 @@ this guide.
   [[2]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-component-api-guidelines.md#BasicComponent-vs-Component)
 - End receiver scope interface names with `Scope`.
 - Name opt-in annotations `<Adjective>MaplibreComposeApi`.
-- Use lowercase, singular package names.
+- Use singular package names.
   [[3]](https://kotlinlang.org/docs/coding-conventions.html#naming-rules)
 - Put internal code in an `.internal` subpackage of the package it supports.
-- Name packages after features. Don't add catch-all packages such as `util`.
+- Name packages after features rather than catch-all buckets.
 
 ```kotlin
 // Do
@@ -177,9 +168,12 @@ class OfflineManager
   Using an object after the caller closed it is a programming error, and throws.
 - Make behavior unsurprising instead of documenting a surprise. When behavior is
   wrong, fix it instead of documenting it.
-- Give stateful types a `toString` that shows their contents in a consistent
-  format, without secrets such as access tokens.
+- Format stateful types' `toString` consistently and leave out secrets such as
+  access tokens.
   [[4]](https://kotlinlang.org/docs/api-guidelines-debuggability.html#provide-a-tostring-method-for-stateful-types)
+- Show a URL in messages and `toString` only as its scheme and host, because the
+  rest can hold a token or the user's location. Value types such as
+  `CameraPosition` still print their coordinates.
 - Don't keep state in global variables or stateful top-level functions. Let
   callers pass the object in.
   [[4]](https://kotlinlang.org/docs/api-guidelines-testability.html#avoid-global-state-and-stateful-top-level-functions)
@@ -335,25 +329,19 @@ val options =
 
 ### Parameters
 
-- Order parameters: required, then `modifier: Modifier = Modifier`, then
-  optional, then an optional trailing lambda.
-  [[2]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-component-api-guidelines.md#Parameters-order)
-- Apply `modifier` once, as the first modifier on the root layout. Add your own
-  modifiers after it, never before.
+- Add your own modifiers after the caller's `modifier`, never before.
   [[1]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-api-guidelines.md#elements-accept-and-respect-a-modifier-parameter)
 - Don't add a parameter for something a `Modifier` can do, unless it's core to
   the component.
   [[2]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-component-api-guidelines.md#Parameters-vs_Modifier-on-the-component)
-- Emit content or return a value, never both.
-  [[1]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-api-guidelines.md#emit-xor-return-a-value)
 - Write each default value inline or on the `XDefaults` object, and never call
   internal code from it.
   [[2]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-component-api-guidelines.md#Default-expressions)
 - Make a parameter nullable only when absence means something, never to mean
   "use the default".
   [[2]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-component-api-guidelines.md#Nullable-parameter)
-- Don't take `State<T>` or `MutableState<T>`. Take a value, or a `() -> T`
-  lambda for values that change often.
+- Take a value, or a `() -> T` lambda for values that change often, rather than
+  `State<T>` or `MutableState<T>`.
   [[2]](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/compose/docs/compose-component-api-guidelines.md#State_T_as-a-parameter)
 - For a value callers might want to set, such as a theme color, read the
   `CompositionLocal` in a parameter's default value, not in the implementation.
@@ -415,9 +403,6 @@ public fun MapButton(
   refers to the receiver instead of the enclosing class. This covers callbacks
   that the library calls later. DSL builder blocks and blocks that run before
   the function returns, such as `withMapHandle { }`, may use a receiver.
-- Name the callback parameters of composables `onX`.
-- Declare every named callback type as a `fun interface`, not a typealias, so
-  that they're consistent and each has its own KDoc.
 - Name a builder function that sets a handler `onX`, as Compose does with
   `onDispose`. Calling it again replaces the handler.
 - Make a callback that may wait on I/O a `suspend` function.
@@ -452,8 +437,6 @@ interactions {
 }
 
 // Don't
-public typealias MissingImageResolver = suspend (id: String) -> ResolvedStyleImage?
-
 interactions {
   onClick { // `this` is the event
     select(hits.first().feature)
@@ -467,7 +450,11 @@ interactions {
 Events, requests, hits, stats, and summaries are created by the library and only
 read by callers.
 
-- Make constructors internal.
+- Make constructors internal, except for a type that a callback interface
+  receives, such as `ClickEvent` for `ClickHandler`. Callers need to create that
+  type to call their own callbacks, such as in tests. Make its constructor
+  public, and create it only through that constructor, so that every instance
+  passes the same validation.
 - Data classes are fine. Add new fields only after existing ones, because
   `componentN` follows field order. Departs from
   [[4]](https://kotlinlang.org/docs/api-guidelines-backward-compatibility.html#avoid-using-data-classes-in-your-api).
@@ -476,8 +463,7 @@ read by callers.
   [[4]](https://kotlinlang.org/docs/api-guidelines-predictability.html#prevent-unwanted-and-invalid-extensions)
 - Make scopes, such as `MapOverlayScope`, `sealed`.
   [[4]](https://kotlinlang.org/docs/api-guidelines-predictability.html#prevent-unwanted-and-invalid-extensions)
-- Accept and return read-only collections, and copy collections that are mutable
-  underneath.
+- Copy collections that are mutable underneath when accepting or returning them.
   [[4]](https://kotlinlang.org/docs/api-guidelines-predictability.html#avoid-exposing-mutable-state)
 
 ```kotlin
@@ -501,8 +487,11 @@ public sealed interface MapSnapshotter
 - Put a platform-specific declaration in its feature's package, with a platform
   prefix.
 - Use one prefix per platform: `Android`, `Apple` (iOS and macOS), `Ios`,
-  `Macos`, `Desktop` (JVM), `Linux`, `Windows`, or `Web`. A backend or toolkit
-  name follows the platform prefix: `DesktopMetalGpuContext`.
+  `Macos`, `Desktop` (JVM), `Linux`, `Windows`, or `Web`. When a backend spans
+  multiple platforms, put its name after the platform prefix:
+  `DesktopMetalGpuContext`. When an SDK or toolkit implies a single platform,
+  omit the platform prefix: `GmsLocationProvider`,
+  `rememberNucleusMapPresentationHost`.
 - Declarations in a source set shared by several platforms, such as the non-web
   one, take no prefix.
 - Leave a feature out of the source set of a platform that doesn't support it.
@@ -512,7 +501,6 @@ public sealed interface MapSnapshotter
   property such as `canOpenLocationServicesSettings`. Otherwise, when a feature
   must stay in common code, reads return an empty result, and writes throw
   `UnsupportedOperationException` or do nothing, as documented.
-- Don't name public packages after platforms or engine bindings.
 - For extra platform arguments, add an overload of a common factory function.
 - In artifacts that only provide a runtime, put public declarations in the
   package of the feature they implement.
@@ -564,8 +552,6 @@ val uptimeMillis: Long // plain number, unit in the name
 
 ## 11. Documentation
 
-- Write KDoc for every public declaration, except overrides that add nothing.
-  [[3]](https://kotlinlang.org/docs/coding-conventions.html#coding-conventions-for-libraries)
 - Write KDoc as the contract: behavior, parameters, return values, lifecycle,
   threading, and platform limits. Don't describe how it's implemented.
 - Start with one sentence that says what the declaration does, without restating

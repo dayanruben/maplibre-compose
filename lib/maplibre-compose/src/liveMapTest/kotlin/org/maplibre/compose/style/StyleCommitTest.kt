@@ -28,6 +28,12 @@ import org.maplibre.compose.layer.CircleLayer
 import org.maplibre.compose.map.FakeImageBitmap
 import org.maplibre.compose.source.GeoJsonData
 import org.maplibre.compose.source.rememberGeoJsonSource
+import org.maplibre.compose.style.internal.BaseStyleContext
+import org.maplibre.compose.style.internal.MapNodeApplier
+import org.maplibre.compose.style.internal.SourceDefinition
+import org.maplibre.compose.style.internal.StyleContent
+import org.maplibre.compose.style.internal.StyleNode
+import org.maplibre.compose.style.internal.StyleSnapshot
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StyleCommitTest {
@@ -38,7 +44,11 @@ class StyleCommitTest {
     Fixture(this).use { fixture ->
       fixture.setContent {
         val source = rememberGeoJsonSource(sourceData)
-        repeat(count) { CircleLayer("layer-$it", source, visible = true) }
+        repeat(count) {
+          CircleLayer("layer-$it", source) {
+            visible = true
+          }
+        }
       }
       val originalSource = fixture.revisions.last().sources.single()
       count = 1
@@ -59,7 +69,11 @@ class StyleCommitTest {
   @Test
   fun failed_evaluation_cannot_change_committed_sources_or_acquire_images() = runTest {
     Fixture(this).use { fixture ->
-      fixture.setContent { CircleLayer("points", rememberGeoJsonSource(data(1)), visible = true) }
+      fixture.setContent {
+        CircleLayer("points", rememberGeoJsonSource(data(1))) {
+          visible = true
+        }
+      }
       val first = fixture.revisions.single()
       var pixelReads = 0
       val bitmap =
@@ -78,8 +92,12 @@ class StyleCommitTest {
         }
       assertFailsWith<IllegalStateException> {
         fixture.setContent {
-          CircleLayer("points", rememberGeoJsonSource(data(2)), visible = true)
-          BackgroundLayer("bitmap", pattern = image(bitmap))
+          CircleLayer("points", rememberGeoJsonSource(data(2))) {
+            visible = true
+          }
+          BackgroundLayer("bitmap") {
+            pattern = image(bitmap)
+          }
           error("abandon these declarations")
         }
       }
@@ -106,7 +124,7 @@ class StyleCommitTest {
             LocalDensity provides Density(1f),
             LocalLayoutDirection provides LayoutDirection.Ltr,
           ) {
-            StyleContent(root, content)
+            StyleContent(root, content = content)
           }
         }
       } finally {

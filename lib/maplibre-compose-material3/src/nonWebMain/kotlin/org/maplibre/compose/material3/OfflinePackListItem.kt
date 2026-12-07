@@ -162,6 +162,7 @@ internal fun ConfirmedOfflinePackSwipeToDelete(
   }
 }
 
+/** Default slots and formatting helpers for [OfflinePackListItem]. */
 public object OfflinePackListItemDefaults {
   /**
    * The default leading content for an [OfflinePackListItem]. It includes a
@@ -171,6 +172,7 @@ public object OfflinePackListItemDefaults {
   @Composable
   public fun LeadingContent(
     pack: OfflinePack,
+    modifier: Modifier = Modifier,
     completedIcon: @Composable () -> Unit = {
       Icon(
         imageVector = vectorResource(Res.drawable.check_circle_filled),
@@ -212,7 +214,7 @@ public object OfflinePackListItemDefaults {
         // NotReported, and any case this version does not name.
         else -> warningIcon
       }
-    AnimatedContent(icon) { icon -> icon() }
+    AnimatedContent(icon, modifier = modifier) { icon -> icon() }
   }
 
   /**
@@ -224,10 +226,12 @@ public object OfflinePackListItemDefaults {
   public fun TrailingContent(
     pack: OfflinePack,
     offlineStorage: OfflineStorage,
-  ): Unit = Row {
-    PauseResumeUpdateButton(pack, offlineStorage)
-    DeleteButton(pack, offlineStorage)
-  }
+    modifier: Modifier = Modifier,
+  ): Unit =
+    Row(modifier = modifier) {
+      PauseResumeUpdateButton(pack, offlineStorage)
+      DeleteButton(pack, offlineStorage)
+    }
 
   /**
    * Displays the pack's download status and size, or its error.
@@ -235,6 +239,8 @@ public object OfflinePackListItemDefaults {
    * @param unknownContent Shows progress that is not reported yet, and a status or progress that
    *   this version does not name.
    */
+  // Delegates directly to one caller-supplied slot lambda with no root layout of its own.
+  @Suppress("ModifierMissing")
   @Composable
   public fun SupportingContent(
     progress: DownloadProgress,
@@ -254,16 +260,14 @@ public object OfflinePackListItemDefaults {
       Text(stringResource(Res.string.offline_pack_unknown_status))
     },
   ) {
-    when (progress) {
-      is DownloadProgress.Healthy ->
-        when (progress.status) {
-          DownloadStatus.Complete -> completedContent(progress)
-          DownloadStatus.Downloading -> downloadingContent(progress)
-          DownloadStatus.Paused -> pausedContent(progress)
-          else -> unknownContent(DownloadProgress.NotReported)
-        }
-      is DownloadProgress.Error -> errorContent(progress)
-      is DownloadProgress.NotReported -> unknownContent(progress)
+    when {
+      progress is DownloadProgress.Healthy && progress.status == DownloadStatus.Complete ->
+        completedContent(progress)
+      progress is DownloadProgress.Healthy && progress.status == DownloadStatus.Downloading ->
+        downloadingContent(progress)
+      progress is DownloadProgress.Healthy && progress.status == DownloadStatus.Paused ->
+        pausedContent(progress)
+      progress is DownloadProgress.Error -> errorContent(progress)
       else -> unknownContent(DownloadProgress.NotReported)
     }
   }

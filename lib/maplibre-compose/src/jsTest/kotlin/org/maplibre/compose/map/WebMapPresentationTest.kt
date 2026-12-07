@@ -31,6 +31,7 @@ import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.layer.BackgroundLayer
 import org.maplibre.compose.style.BaseStyle
+import org.maplibre.compose.style.StyleLoadState
 import org.maplibre.compose.testing.yieldToBrowser
 import web.dom.document
 import web.html.HTMLCanvasElement
@@ -215,7 +216,9 @@ private class WebFixture : AutoCloseable {
       val current = color
       val currentDirection = LocalLayoutDirection.current
       val currentDensity = LocalDensity.current.density
-      BackgroundLayer("background", color = const(current))
+      BackgroundLayer("background") {
+        color = const(current)
+      }
       SideEffect {
         composedColor = current
         direction = currentDirection

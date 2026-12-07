@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
@@ -18,15 +19,15 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.maplibre.compose.overlay.AttributionDefaults
-import org.maplibre.compose.overlay.AttributionLinks as BaseAttributionLinks
 import org.maplibre.compose.overlay.AttributionStyle
-import org.maplibre.compose.overlay.ExpandingAttributionButton as BaseExpandingAttributionButton
+import org.maplibre.compose.overlay.BasicAttributionLinks
+import org.maplibre.compose.overlay.BasicExpandingAttributionButton
 
 /**
  * An attribution popup that collapses when the user interacts with the map.
  *
- * This is [org.maplibre.compose.overlay.ExpandingAttributionButton] with its colors, typography,
- * and widgets taken from the Material 3 theme.
+ * This is [BasicExpandingAttributionButton] with its colors, typography, and widgets taken from the
+ * Material 3 theme.
  *
  * @param contentAlignment Will be used to determine layout of the attribution icon and text.
  * @param toggleButton Composable that defines the button used to toggle the attribution display.
@@ -52,7 +53,7 @@ public fun ExpandingAttributionButton(
   expand: (Alignment) -> EnterTransition = AttributionDefaults.expand,
   collapse: (Alignment) -> ExitTransition = AttributionDefaults.collapse,
 ) {
-  BaseExpandingAttributionButton(
+  BasicExpandingAttributionButton(
     modifier = modifier,
     contentAlignment = contentAlignment,
     toggleButton = toggleButton,
@@ -85,7 +86,7 @@ public fun AttributionLinks(
   spacing: Dp = 8.dp,
   breakWithinAttribution: Boolean = false,
 ) {
-  BaseAttributionLinks(
+  BasicAttributionLinks(
     attributions = attributions,
     modifier = modifier,
     textStyle = textStyle,
@@ -95,6 +96,7 @@ public fun AttributionLinks(
   )
 }
 
+/** Default values and styles for [ExpandingAttributionButton] and [AttributionLinks]. */
 public object AttributionButtonDefaults {
   public val button: @Composable (onClick: () -> Unit) -> Unit = { onClick ->
     IconButton(
@@ -117,6 +119,7 @@ public object AttributionButtonDefaults {
 
   /** @param tonalElevation Tonal elevation applied to the container color. */
   @Composable
+  @ReadOnlyComposable
   public fun expandedStyle(
     tonalElevation: Dp = 0.dp,
     shadowElevation: Dp = 0.dp,
@@ -130,6 +133,7 @@ public object AttributionButtonDefaults {
 
   /** @see expandedStyle */
   @Composable
+  @ReadOnlyComposable
   public fun collapsedStyle(
     tonalElevation: Dp = 0.dp,
     shadowElevation: Dp = 0.dp,
@@ -141,7 +145,9 @@ public object AttributionButtonDefaults {
       )
     }
 
+  /** Default link styling for [AttributionLinks] using the current Material 3 color scheme. */
   @Composable
+  @ReadOnlyComposable
   public fun linkStyles(): TextLinkStyles =
     TextLinkStyles(
       style =

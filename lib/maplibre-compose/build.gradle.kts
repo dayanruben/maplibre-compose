@@ -21,6 +21,22 @@ mavenPublishing {
   }
 }
 
+val styleSpec =
+  configurations.create("styleSpec") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+  }
+
+dependencies {
+  styleSpec(libs.maplibre.styleSpec) { artifact { extension = "json" } }
+}
+
+val generateStyleSpec =
+  tasks.register<GenerateStyleSpecTask>("generateStyleSpec") {
+    specFiles.from(styleSpec)
+    outputDirectory.set(layout.buildDirectory.dir("generated/styleSpec/commonMain/kotlin"))
+  }
+
 kotlin {
   android { namespace = "org.maplibre.compose" }
 
@@ -84,7 +100,7 @@ kotlin {
     webTest.dependencies { implementation(npm("mocha", libs.versions.mocha.get())) }
     wasmJsTest { resources.srcDir(rootProject.file("ci/wasm-test-resources")) }
 
-    val jvmMain by getting
+    val jvmMain = getByName("jvmMain")
 
     listOf(appleMain, iosMain, iosArm64Main, iosSimulatorArm64Main, macosMain, macosArm64Main)
       .forEach {
@@ -101,13 +117,16 @@ kotlin {
         }
       }
 
+    commonMain {
+      kotlin.srcDir(generateStyleSpec)
+    }
+
     commonMain.dependencies {
       api(project(":lib:location"))
       // Backend-independent MapLibre Native FFI binding; each platform supplies its runtime.
       api(libs.maplibre.nativeFfi)
-      implementation(libs.jetbrains.compose.foundation)
+      api(libs.jetbrains.compose.foundation)
       implementation(libs.jetbrains.compose.components.resources)
-      implementation(libs.htmlConverterCompose)
       api(libs.lifecycle.runtime.compose)
       api(libs.kotlinx.coroutines.core)
       implementation(libs.kotlinx.atomicfu)
@@ -152,7 +171,7 @@ kotlin {
 
     jvmMain.apply {
       dependencies {
-        implementation(compose.desktop.common)
+        implementation(libs.jetbrains.compose.desktop)
 
         // The Compose host needs direct Vulkan/OpenGL access; the natives come from the runtime
         // artifact the application picks.
@@ -215,14 +234,14 @@ kotlin {
 
     // Each test process renders with one backend; `maplibre.desktop.backend` selects which, and
     // `test:desktop:all` adds a process for each other backend of the platform.
-    val jvmTest by getting
+    val jvmTest = getByName("jvmTest")
     jvmTest.dependencies {
-      implementation(compose.desktop.currentOs)
+      implementation(libs.jetbrains.compose.desktop)
       // Real-runtime tests deliver engine callbacks on Dispatchers.Main, which Swing supplies.
       implementation(libs.kotlinx.coroutines.swing)
     }
 
-    androidHostTest.dependencies { implementation(compose.desktop.currentOs) }
+    androidHostTest.dependencies { implementation(libs.jetbrains.compose.desktop) }
 
     androidDeviceTest.dependencies {
       implementation(libs.androidx.activity.compose)
@@ -245,6 +264,20 @@ configurations.named("jvmTestRuntimeOnly") {
 }
 
 compose.resources { packageOfResClass = "org.maplibre.compose.generated" }
+
+dokka {
+  dokkaSourceSets {
+    configureEach {
+      // Include style-spec APIs generated into build/generated/styleSpec, while keeping Compose
+      // Resources' generated Res class out of the public API reference.
+      suppressGeneratedFiles.set(false)
+      perPackageOption {
+        matchingRegex.set("""org\.maplibre\.compose\.generated(\..*)?""")
+        suppress.set(true)
+      }
+    }
+  }
+}
 
 // Kotlin/Native spawns simulator tests with `simctl spawn --standalone`, whose bootstrap context
 // has no access to the GPU daemon, so MTLCreateSystemDefaultDevice returns nil there. The map

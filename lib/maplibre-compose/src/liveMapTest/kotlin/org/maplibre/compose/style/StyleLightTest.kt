@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.expression.value.FloatValue
 import org.maplibre.compose.expression.value.IlluminationAnchor
+import org.maplibre.compose.style.internal.systemAnimatorDurationScale
 import org.maplibre.compose.testing.MapTestResult
 import org.maplibre.compose.testing.captureWarnings
 import org.maplibre.compose.testing.createMapFixture
@@ -25,20 +26,26 @@ class StyleLightTest {
       val light = fixture.state.style.light
       assertNull(light.getProperty("intensity"))
 
-      light.set(Light(intensity = const(0.25f)))
+      light.set {
+        intensity = const(0.25f)
+      }
       assertEquals(JsonPrimitive(0.25), light.getProperty("intensity"))
       assertEquals(JsonPrimitive("viewport"), light.getProperty("anchor"))
 
-      light.set(Light(intensity = null))
+      light.set {
+        intensity = null
+      }
       assertNull(light.getProperty("intensity"))
       assertEquals(JsonPrimitive("viewport"), light.getProperty("anchor"))
 
-      light.set(Light(colorTransition = TransitionOptions(duration = 1.seconds)))
+      light.set {
+        colorTransition = TransitionOptions(duration = 1.seconds)
+      }
       val transition = assertNotNull(light.getProperty("color-transition")).jsonObject
       val scale = systemAnimatorDurationScale().toDouble()
       assertEquals(1000.0 * scale, transition.getValue("duration").jsonPrimitive.double)
       assertEquals(0.0, transition.getValue("delay").jsonPrimitive.double)
-      light.set(Light())
+      light.set(Light.Standard)
       assertNull(light.getProperty("color-transition"))
     }
   }
@@ -53,13 +60,14 @@ class StyleLightTest {
         assertEquals(JsonPrimitive("map"), light.getProperty("anchor"))
 
         captureWarnings { warnings ->
-          light.set(
-            Light(
-              anchor = const(IlluminationAnchor.Map),
-              intensity = const("bright").cast<FloatValue>(),
-            ),
-          )
-          light.set(Light(anchor = null, intensity = const("bright").cast<FloatValue>()))
+          light.set {
+            anchor = const(IlluminationAnchor.Map)
+            intensity = const("bright").cast<FloatValue>()
+          }
+          light.set {
+            anchor = null
+            intensity = const("bright").cast<FloatValue>()
+          }
           assertEquals(JsonPrimitive("map"), light.getProperty("anchor"))
           assertNull(light.getProperty("intensity"))
           fixture.pumpUntil("both light rejection warnings") { warnings.size == 2 }

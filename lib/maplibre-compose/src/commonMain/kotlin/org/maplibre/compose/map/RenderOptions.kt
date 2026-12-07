@@ -1,6 +1,7 @@
 package org.maplibre.compose.map
 
 import androidx.compose.runtime.Immutable
+import org.maplibre.compose.camera.CameraProjection
 
 /**
  * How the map renders.
@@ -28,6 +29,7 @@ public expect class RenderOptions {
 
   override fun toString(): String
 
+  /** Mutable builder for [RenderOptions]. */
   @MapOptionsDsl
   public class Builder internal constructor(from: RenderOptions) {
     public var maximumFps: Int?

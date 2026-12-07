@@ -17,10 +17,10 @@ import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.map.internal.runPlainComposeUiTest
 import org.maplibre.compose.source.GeoJsonData
 import org.maplibre.compose.source.rememberGeoJsonSource
-import org.maplibre.compose.style.BaseStyleContext
-import org.maplibre.compose.style.SourceDefinition
-import org.maplibre.compose.style.StyleSnapshot
-import org.maplibre.compose.style.rememberStyleComposition
+import org.maplibre.compose.style.internal.BaseStyleContext
+import org.maplibre.compose.style.internal.SourceDefinition
+import org.maplibre.compose.style.internal.StyleSnapshot
+import org.maplibre.compose.style.internal.rememberStyleComposition
 
 @OptIn(ExperimentalTestApi::class)
 class StyleCompositionLifecycleTest {
@@ -72,7 +72,11 @@ class StyleCompositionLifecycleTest {
       rememberStyleComposition(
         maybeStyle = remember { BaseStyleContext() },
         baseStyle = { it },
-        content = { FillLayer("points", rememberGeoJsonSource(data), visible = true) },
+        content = {
+          FillLayer("points", rememberGeoJsonSource(data)) {
+            visible = true
+          }
+        },
         applyRevision = { _, revision -> applied += revision },
       )
     }
@@ -104,8 +108,9 @@ class StyleCompositionLifecycleTest {
                 rememberGeoJsonSource(
                   data = GeoJsonData.JsonString("""{"type":"FeatureCollection","features":[]}"""),
                 ),
-              color = const(Color.Red),
-            )
+            ) {
+              color = const(Color.Red)
+            }
           }
         },
       )

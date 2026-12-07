@@ -23,10 +23,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.compose.internal.throwCleanupFailures
-import org.maplibre.compose.logging.MapLog
-import org.maplibre.compose.resource.EngineResourceProvider
-import org.maplibre.compose.resource.MapResourceConfig
-import org.maplibre.compose.resource.installRequestInterceptor
+import org.maplibre.compose.logging.internal.MapLog
+import org.maplibre.compose.network.internal.EngineResourceProvider
+import org.maplibre.compose.network.internal.MapResourceConfig
+import org.maplibre.compose.network.internal.installRequestInterceptor
 import org.maplibre.nativeffi.Completion
 import org.maplibre.nativeffi.MapHandle
 import org.maplibre.nativeffi.ResourceProvider

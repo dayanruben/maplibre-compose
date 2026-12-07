@@ -5,9 +5,9 @@ import androidx.compose.ui.graphics.DefaultAlpha
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.DpSize
-import org.maplibre.compose.expression.ast.BitmapLiteral
-import org.maplibre.compose.expression.ast.Expression
-import org.maplibre.compose.expression.ast.PainterLiteral
+import org.maplibre.compose.expression.Expression
+import org.maplibre.compose.expression.internal.BitmapLiteral
+import org.maplibre.compose.expression.internal.PainterLiteral
 import org.maplibre.compose.expression.value.ImageValue
 import org.maplibre.compose.expression.value.StringValue
 import org.maplibre.compose.style.ImageStretch
@@ -56,16 +56,16 @@ public fun image(value: String): Expression<ImageValue?> = image(const(value))
  * unset until its bitmaps are ready. When replacing an existing property, its previous value stays
  * visible until the replacement bitmaps are ready.
  *
- * @param isSdf Should be set to true if the bitmap is a
+ * @param sdf Should be set to true if the bitmap is a
  *   [Signed Distance Field](https://docs.mapbox.com/help/troubleshooting/using-recolorable-images-in-mapbox-maps/)
  * @param stretch Stretch and content box used when a symbol layer sizes the icon to wrap its text.
  * @throws IllegalArgumentException If the bitmap has a zero width or height.
  */
 public fun image(
   value: ImageBitmap,
-  isSdf: Boolean = false,
+  sdf: Boolean = false,
   stretch: ImageStretch? = null,
-): Expression<ImageValue> = call("image", BitmapLiteral.of(value, isSdf, stretch))
+): Expression<ImageValue> = call("image", BitmapLiteral.of(value, sdf, stretch))
 
 /**
  * Returns an image type for use in `iconImage` (see
@@ -82,12 +82,18 @@ public fun image(
  * that draw identical pixels share one style image, so calling `painterResource` for the same
  * resource in several layers registers the image once.
  *
- * @param size The size to create the bitmap with. If not provided, the intrinsic size of the
- *   painter is used, or 16x16 DP if the painter has no intrinsic size.
+ * The painter is drawn once. Changes to state that the painter reads while drawing do not redraw
+ * it. A different painter object or different arguments draw a new bitmap, so an icon that changes
+ * every frame is drawn again every frame and appears late. To draw animated UI at a location on the
+ * map, use [MapOverlayScope.placedAt][org.maplibre.compose.overlay.MapOverlayScope.placedAt]
+ * instead.
+ *
  * @param drawAsSdf If true, will draw the image to a bitmap as a
  *   [Signed Distance Field](https://docs.mapbox.com/help/troubleshooting/using-recolorable-images-in-mapbox-maps/).
  *   Ideal for monochrome vector icons.
  * @param stretch Stretch and content box used when a symbol layer sizes the icon to wrap its text.
+ * @param size The size to create the bitmap with. If not provided, the intrinsic size of the
+ *   painter is used, or 16x16 DP if the painter has no intrinsic size.
  * @param alpha passed to [Painter.draw]
  * @param colorFilter passed to [Painter.draw]
  * @throws IllegalArgumentException If the provided size or the painter's intrinsic size has a
@@ -96,9 +102,9 @@ public fun image(
  */
 public fun image(
   value: Painter,
-  size: DpSize? = null,
   drawAsSdf: Boolean = false,
   stretch: ImageStretch? = null,
+  size: DpSize? = null,
   alpha: Float = DefaultAlpha,
   colorFilter: ColorFilter? = null,
 ): Expression<ImageValue> =

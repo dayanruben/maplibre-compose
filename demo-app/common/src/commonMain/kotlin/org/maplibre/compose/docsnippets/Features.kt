@@ -21,11 +21,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.expression.dsl.asBoolean
-import org.maplibre.compose.expression.dsl.condition
+import org.maplibre.compose.expression.dsl.branch
+import org.maplibre.compose.expression.dsl.case
 import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.expression.dsl.eq
 import org.maplibre.compose.expression.dsl.feature
-import org.maplibre.compose.expression.dsl.switch
 import org.maplibre.compose.interaction.ClickResult
 import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.layer.CircleLayer
@@ -119,26 +119,26 @@ fun SelectableStops() {
       val mapState = LocalMapState.current
       val source = rememberGeoJsonSource(GeoJsonData.Features(stops))
       var selectedId by remember { mutableStateOf<String?>(null) }
-      CircleLayer(
-        id = "stops",
-        source = source,
-        radius = const(10.dp),
+      CircleLayer(id = "stops", source = source) {
+        radius = const(10.dp)
         color =
-          switch(
-            condition(feature.state("selected").asBoolean(const(false)), const(Color.Red)),
+          case(
+            branch(feature.state("selected").asBoolean(const(false)), const(Color.Red)),
             fallback = const(Color.Blue),
-          ),
-        onClick = { features ->
-          val handle = mapState?.style?.sources?.get(source)
-          val id = features.first().id?.content
-          if (handle != null && id != null) {
-            selectedId?.let { handle.removeFeatureState(it, "selected") }
-            handle.setFeatureState(id, buildJsonObject { put("selected", true) })
-            selectedId = id
+          )
+        interactions {
+          onClick { event ->
+            val handle = mapState?.style?.sources?.get(source)
+            val id = event.hits.first().feature.id?.content
+            if (handle != null && id != null) {
+              selectedId?.let { handle.removeFeatureState(it, "selected") }
+              handle.setFeatureState(id, buildJsonObject { put("selected", true) })
+              selectedId = id
+            }
+            ClickResult.Consume
           }
-          ClickResult.Consume
-        },
-      )
+        }
+      }
     }
   MaplibreMap(state = state)
 }

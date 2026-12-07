@@ -1,7 +1,7 @@
 # https://mise.jdx.dev
 
 monorepo_root = true
-min_version = "2026.11.14"
+min_version = "2026.12.3"
 
 [settings]
 lockfile = true
@@ -32,23 +32,23 @@ cascade = true
 shell = "bash -e -c"
 
 [vars]
-android_cmdline_tools_version = "23.0"
+android_cmdline_tools_version = "24.0"
 android_api_level = "36"
-dprint_version = "0.65.0"
+dprint_version = "0.66.1"
 go_version = "1.27.4"
-hk_version = "2.14.0"
-jactionlint_version = "2.6.0"
+hk_version = "2.15.0"
+jactionlint_version = "2.7.0"
 java_version = "zulu-25.38.201.0"
 jvl_version = "2026.05.03"
 metrics_bucket = "maplibre-compose-metrics"
-node_version = "26.13.1"
-playwright_version = "1.65.1"
-pnpm_version = "12.23.0"
+node_version = "26.14.0"
+playwright_version = "1.65.2"
+pnpm_version = "12.26.0"
 python_version = "3.15.2"
 ruff_version = "0.17.6"
-shellcheck_version = "0.11.0"
+shellcheck_version = "0.12.0"
 swiftformat_version = "0.64.7"
-wrangler_version = "4.169.0"
+wrangler_version = "4.171.0"
 xcodes_version = "2.2.1"
 
 [tools]
@@ -145,6 +145,10 @@ run = "./gradlew updateKotlinAbi"
 [tasks."lint:android"]
 description = "Run Android Lint across the modules that declare an Android target."
 run = "./gradlew lint"
+
+[tasks."lint:detekt"]
+description = "Run Detekt and Compose lint rules across the published library modules."
+run = "./gradlew lintDetekt"
 
 [tasks."test:android"]
 description = "Run the Android host (JVM) test suite."
@@ -477,18 +481,11 @@ launch=()
 [ -n "$usage_extent" ] && launch+=("--extent=$usage_extent")
 launch_args=()
 [ -n "${launch[*]}" ] && launch_args+=("--args=${launch[*]}")
-if [ "$usage_hot" = true ]; then
-  # Runs outside the macOS app bundle, so Core Location ignores authorization requests.
-  ./gradlew :demo-app:desktop:hotRun --auto "${launch_args[@]}"
-elif [ "$(uname -s)" = Darwin ]; then
-  # Core Location reads the usage description from a packaged app Info.plist. The packaged
-  # launcher forwards arguments; Gradle's runDistributable does not.
-  ./gradlew :demo-app:desktop:createDistributable
-  app=demo-app/desktop/build/compose/binaries/main/app/org.maplibre.compose.demoapp.app
-  "$app/Contents/MacOS/org.maplibre.compose.demoapp" "${launch[@]}"
-else
-  ./gradlew :demo-app:desktop:run "${launch_args[@]}"
-fi
+# Runs outside an app bundle, so macOS Core Location ignores authorization requests. The
+# packaged Nucleus demo (`build:desktop-app`) declares the location usage description.
+task=run
+[ "$usage_hot" = true ] && task="hotRun --auto"
+./gradlew :demo-app:desktop:$task "${launch_args[@]}"
 '''
 
 [tasks."demo:js"]

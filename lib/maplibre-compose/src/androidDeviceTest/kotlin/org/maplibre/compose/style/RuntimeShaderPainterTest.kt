@@ -20,11 +20,11 @@ import org.junit.Assume.assumeTrue
 import org.maplibre.compose.expression.dsl.image
 import org.maplibre.compose.layer.SymbolLayer
 import org.maplibre.compose.map.MapSnapshotRequest
-import org.maplibre.compose.map.ResolvedStyleImage
 import org.maplibre.compose.map.evaluateStyleComposition
 import org.maplibre.compose.map.viewportFor
 import org.maplibre.compose.source.GeoJsonData
 import org.maplibre.compose.source.GeoJsonSource
+import org.maplibre.compose.style.internal.BaseStyleContext
 import org.maplibre.compose.testing.composeStyle
 import org.maplibre.compose.testing.runGraphicsTest
 import org.maplibre.spatialk.geojson.dsl.featureCollectionOf
@@ -46,7 +46,9 @@ class RuntimeShaderPainterTest {
         awaitRevision = { it.images.size == 1 },
         onRevision = { revision -> captured = revision.images.singleOrNull()?.image ?: captured },
       ) {
-        SymbolLayer(id = "shader", source = source, iconImage = image(painter))
+        SymbolLayer(id = "shader", source = source) {
+          iconImage = image(painter)
+        }
       }
       val bitmap = requireNotNull(captured).toImageBitmap()
       val pixels = IntArray(16)
@@ -68,7 +70,11 @@ class RuntimeShaderPainterTest {
       // The snapshotter's own evaluation: no UI owner supplies a graphics context or frames.
       val revision =
         evaluateStyleComposition(
-          content = { SymbolLayer(id = "shader", source = source, iconImage = image(painter)) },
+          content = {
+            SymbolLayer(id = "shader", source = source) {
+              iconImage = image(painter)
+            }
+          },
           style = BaseStyleContext(),
           viewport = viewportFor(MapSnapshotRequest(DpSize(4.dp, 4.dp))),
           density = Density(1f),

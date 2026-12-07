@@ -5,13 +5,17 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.maplibre.compose.expression.ast.Expression
-import org.maplibre.compose.expression.ast.compile
+import org.maplibre.compose.expression.Expression
+import org.maplibre.compose.expression.compile
 import org.maplibre.compose.expression.value.FloatValue
-import org.maplibre.compose.style.LayerDefinition
-import org.maplibre.compose.style.StyleProperty
+import org.maplibre.compose.interaction.FeatureInteractionsBuilder
+import org.maplibre.compose.interaction.internal.FeatureInteractions
+import org.maplibre.compose.layer.internal.LayerProperty
+import org.maplibre.compose.layer.internal.LayerPropertyCompiler
 import org.maplibre.compose.style.TransitionOptions
-import org.maplibre.compose.style.toTransitionJson
+import org.maplibre.compose.style.internal.LayerDefinition
+import org.maplibre.compose.style.internal.StyleProperty
+import org.maplibre.compose.style.internal.toTransitionJson
 
 /**
  * Properties of one [Layer]. Each invocation describes the complete layer: omitted properties are
@@ -27,6 +31,7 @@ public class LayerProperties internal constructor(private val cache: LayerProper
   private val layout = linkedMapOf<String, JsonElement>()
   private val paint = linkedMapOf<String, JsonElement>()
   private var images: MutableMap<StyleProperty, LayerProperty<*>>? = null
+  internal var featureInteractions: FeatureInteractions = FeatureInteractions()
   private var open = true
 
   /**
@@ -36,6 +41,9 @@ public class LayerProperties internal constructor(private val cache: LayerProper
   public fun root(name: String, value: JsonElement) {
     putJson(null, name, value)
   }
+
+  override fun toString(): String =
+    "LayerProperties(root=${root.size}, layout=${layout.size}, paint=${paint.size})"
 
   /** Adds a layout JSON value, including explicit null. */
   public fun layout(name: String, value: JsonElement) {
@@ -87,6 +95,15 @@ public class LayerProperties internal constructor(private val cache: LayerProper
     }
   }
 
+  /**
+   * Sets this layer's click handlers and hit padding. Calling this again replaces the previous
+   * declaration; see [FeatureInteractionsBuilder].
+   */
+  public fun interactions(block: FeatureInteractionsBuilder.() -> Unit) {
+    check(open) { "LayerProperties is only valid during its properties block" }
+    featureInteractions = FeatureInteractionsBuilder().apply(block).build()
+  }
+
   private fun validate(section: String?, name: String) {
     check(open) { "LayerProperties is only valid during its properties block" }
     require(name.isNotBlank()) { "Property name must not be blank" }
@@ -135,7 +152,11 @@ public class LayerProperties internal constructor(private val cache: LayerProper
     root["id"] = JsonPrimitive(id)
     root["type"] = JsonPrimitive(type)
     if (sourceId != null) root["source"] = JsonPrimitive(sourceId)
-    return LayerPropertySnapshot(LayerDefinition(JsonObject(root)), images.orEmpty())
+    return LayerPropertySnapshot(
+      LayerDefinition(JsonObject(root)),
+      images.orEmpty(),
+      featureInteractions,
+    )
   }
 
   internal fun close() {
@@ -159,6 +180,7 @@ internal val DefaultLayerExpressionContext = LayerExpressionContext()
 internal class LayerPropertySnapshot(
   val definition: LayerDefinition,
   val images: Map<StyleProperty, LayerProperty<*>>,
+  val interactions: FeatureInteractions,
 )
 
 // Cache only pure compilation results. Abandoned composition may change this cache, but each

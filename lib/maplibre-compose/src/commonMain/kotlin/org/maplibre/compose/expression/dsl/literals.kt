@@ -8,27 +8,30 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import kotlin.jvm.JvmName
 import kotlin.time.Duration
+import kotlinx.library.watchdog.ExemptionReason
+import kotlinx.library.watchdog.IntentionallyPairOrTriple
 import org.maplibre.compose.ExperimentalMaplibreComposeApi
 import org.maplibre.compose.camera.DpPadding
-import org.maplibre.compose.expression.ast.BooleanLiteral
-import org.maplibre.compose.expression.ast.ColorLiteral
-import org.maplibre.compose.expression.ast.DpLiteral
-import org.maplibre.compose.expression.ast.DpOffsetLiteral
-import org.maplibre.compose.expression.ast.DpPaddingLiteral
-import org.maplibre.compose.expression.ast.DpTextOffsetCalculation
-import org.maplibre.compose.expression.ast.Expression
-import org.maplibre.compose.expression.ast.FloatLiteral
-import org.maplibre.compose.expression.ast.IntLiteral
-import org.maplibre.compose.expression.ast.ListLiteral
-import org.maplibre.compose.expression.ast.Literal
-import org.maplibre.compose.expression.ast.MillisecondsLiteral
-import org.maplibre.compose.expression.ast.NullLiteral
-import org.maplibre.compose.expression.ast.OffsetLiteral
-import org.maplibre.compose.expression.ast.ProjectionTransitionLiteral
-import org.maplibre.compose.expression.ast.StringLiteral
-import org.maplibre.compose.expression.ast.TextUnitCalculation
-import org.maplibre.compose.expression.ast.TextUnitOffsetCalculation
+import org.maplibre.compose.expression.Expression
+import org.maplibre.compose.expression.internal.BooleanLiteral
+import org.maplibre.compose.expression.internal.ColorLiteral
+import org.maplibre.compose.expression.internal.DpLiteral
+import org.maplibre.compose.expression.internal.DpOffsetLiteral
+import org.maplibre.compose.expression.internal.DpPaddingLiteral
+import org.maplibre.compose.expression.internal.DpTextOffsetCalculation
+import org.maplibre.compose.expression.internal.FloatLiteral
+import org.maplibre.compose.expression.internal.IntLiteral
+import org.maplibre.compose.expression.internal.ListLiteral
+import org.maplibre.compose.expression.internal.Literal
+import org.maplibre.compose.expression.internal.MillisecondsLiteral
+import org.maplibre.compose.expression.internal.NullLiteral
+import org.maplibre.compose.expression.internal.OffsetLiteral
+import org.maplibre.compose.expression.internal.ProjectionTransitionLiteral
+import org.maplibre.compose.expression.internal.StringLiteral
+import org.maplibre.compose.expression.internal.TextUnitCalculation
+import org.maplibre.compose.expression.internal.TextUnitOffsetCalculation
 import org.maplibre.compose.expression.value.BooleanValue
+import org.maplibre.compose.expression.value.ColorListValue
 import org.maplibre.compose.expression.value.ColorValue
 import org.maplibre.compose.expression.value.DpOffsetValue
 import org.maplibre.compose.expression.value.DpPaddingValue
@@ -117,6 +120,11 @@ public fun <T : EnumValue> const(list: List<T>): Expression<ListValue<T>> =
 public fun const(list: List<Number>): Expression<VectorValue<Number>> =
   const(list.map { FloatLiteral.of(it.toFloat()) }).cast()
 
+/** Creates a literal expression for a list of colors. */
+@JvmName("constColorList")
+public fun const(list: List<Color>): Expression<ColorListValue> =
+  const(list.map { ColorLiteral.of(it) }).cast()
+
 /**
  * Creates an expression for [TextVariableAnchorOffsetValue], used by
  * [SymbolLayer][org.maplibre.compose.layer.SymbolLayer]'s `textVariableAnchorOffset` parameter.
@@ -125,6 +133,10 @@ public fun const(list: List<Number>): Expression<VectorValue<Number>> =
  * size. Anchors may repeat, and their order determines the placement preference.
  */
 public fun textVariableAnchorOffset(
+  @IntentionallyPairOrTriple(
+    reason = ExemptionReason.API_DESIGN,
+    description = "Matches Kotlin's `anchor to offset` DSL syntax.",
+  )
   vararg pairs: Pair<SymbolAnchor, Expression<TextUnitOffsetValue>>,
 ): Expression<TextVariableAnchorOffsetValue> =
   list(pairs.flatMap { (anchor, offset) -> listOf(const(anchor), offset) }).cast()

@@ -3,6 +3,7 @@ package org.maplibre.compose.logging
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import org.maplibre.compose.logging.internal.MapLog
 
 class MapLogTest {
   private val previous = MapLogging.logger
@@ -22,6 +23,20 @@ class MapLogTest {
     MapLog.w { "first" }
     MapLog.log(MapLogLevel.Error, null, { "engine" }, MapLogSource.Engine, "Style")
     assertEquals(2, calls)
+  }
+
+  @Test
+  fun a_record_shows_only_the_scheme_and_host_of_each_url() {
+    val records = mutableListOf<MapLogRecord>()
+    MapLogging.logger = MapLogger { records += it }
+    MapLog.log(
+      MapLogLevel.Error,
+      null,
+      { "The resource `https://tiles.example.com/14/8185/5448.pbf?key=secret` not found" },
+      MapLogSource.Engine,
+      "General",
+    )
+    assertEquals("The resource `https://tiles.example.com/…` not found", records.single().message)
   }
 
   @Test

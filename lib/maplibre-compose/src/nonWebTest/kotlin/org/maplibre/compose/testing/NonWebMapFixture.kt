@@ -2,26 +2,28 @@ package org.maplibre.compose.testing
 
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.map.MapEvent
-import org.maplibre.compose.map.MapExtent
 import org.maplibre.compose.map.MapRuntime
-import org.maplibre.compose.map.MapSession
-import org.maplibre.compose.map.MapStateCallbacks
-import org.maplibre.compose.map.StyleLoadState
 import org.maplibre.compose.map.createEngineMapRuntime
 import org.maplibre.compose.map.internal.BridgeMapFixture
 import org.maplibre.compose.map.internal.EngineRuntimeOptions
 import org.maplibre.compose.map.internal.FfiTestPlatform
+import org.maplibre.compose.map.internal.MapExtent
+import org.maplibre.compose.map.internal.MapSession
+import org.maplibre.compose.map.internal.MapStateCallbacks
 import org.maplibre.compose.map.internal.TestMapMain
-import org.maplibre.compose.resource.MapResourceProvider
+import org.maplibre.compose.map.internal.withHangWatchdog
+import org.maplibre.compose.network.MapResourceProvider
 import org.maplibre.compose.style.BaseStyle
-import org.maplibre.compose.style.StyleBinding
-import org.maplibre.compose.style.StyleSnapshot
+import org.maplibre.compose.style.StyleLoadState
+import org.maplibre.compose.style.internal.StyleBinding
+import org.maplibre.compose.style.internal.StyleSnapshot
 
 /** The map runs on threads of its own, so blocking the test thread in a wait stops nothing. */
 internal class NonWebMapFixture(val bridge: BridgeMapFixture) : MapFixture {
@@ -135,17 +137,29 @@ internal actual suspend fun withTestMapRuntime(
 
 actual typealias MapTestResult = Unit
 
-/** Runs [block] on [TestMapMain], the maps' main thread, and then the cleanup it deferred. */
+/**
+ * Runs [block] on [TestMapMain], the maps' main thread, and then the cleanup it deferred.
+ *
+ * The watchdog dumps every thread just before the timeout, so a hang names the call it is stuck in,
+ * and ends the process if a blocked thread keeps the test alive a minute past it.
+ */
 internal actual fun runMapTest(block: suspend CoroutineScope.() -> Unit): MapTestResult =
-  runTest(timeout = 3.minutes) {
-    withContext(TestMapMain.dispatcher) {
-      try {
-        block()
-      } finally {
-        withContext(NonCancellable) { TestMapMain.runCleanups() }
+  withHangWatchdog(
+    dumpAfter = MapTestTimeout - 10.seconds,
+    haltAfter = MapTestTimeout + 1.minutes,
+  ) {
+    runTest(timeout = MapTestTimeout) {
+      withContext(TestMapMain.dispatcher) {
+        try {
+          block()
+        } finally {
+          withContext(NonCancellable) { TestMapMain.runCleanups() }
+        }
       }
     }
   }
+
+private val MapTestTimeout = 3.minutes
 
 internal actual fun skipMapTest(reason: String): Nothing =
   org.maplibre.compose.map.internal.FfiTestPlatform.skip(reason)

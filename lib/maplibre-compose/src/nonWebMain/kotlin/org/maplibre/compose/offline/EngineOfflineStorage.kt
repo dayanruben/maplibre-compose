@@ -22,10 +22,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
 import org.maplibre.compose.internal.formatToString
-import org.maplibre.compose.logging.MapLog
+import org.maplibre.compose.internal.withRedactedUrls
+import org.maplibre.compose.logging.internal.MapLog
 import org.maplibre.compose.map.internal.EngineRuntime
 import org.maplibre.compose.map.internal.normalizeCachePath
-import org.maplibre.compose.resource.toCommon
+import org.maplibre.compose.network.internal.toCommon
+import org.maplibre.compose.offline.internal.toDownloadProgress
+import org.maplibre.compose.offline.internal.toFfiRegionDefinition
+import org.maplibre.compose.offline.internal.toOfflinePackDefinition
 import org.maplibre.nativeffi.CacheDatabaseOperation
 import org.maplibre.nativeffi.MaplibreException
 import org.maplibre.nativeffi.OfflineRegionDownloadState
@@ -339,7 +343,10 @@ internal class EngineOfflineStorage(
         val payload =
           (event.payload as? RuntimeEventPayload.OfflineRegionResponseError)?.value ?: return
         val reason = payload.reason.toCommon()
-        val message = event.message.ifBlank { "MapLibre could not download an offline resource" }
+        val message =
+          event.message.withRedactedUrls().ifBlank {
+            "MapLibre could not download an offline resource"
+          }
         MapLog.e { "Offline pack ${payload.regionId} failed (${reason.value}): $message" }
         publishProgress(payload.regionId, DownloadProgress.Error(reason, message))
       }

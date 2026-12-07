@@ -2,17 +2,14 @@ package org.maplibre.compose.material3
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.ReadOnlyComposable
 import org.maplibre.compose.MaplibreComposable
-import org.maplibre.compose.interaction.ClickEvent
-import org.maplibre.compose.interaction.ClickResult
-import org.maplibre.compose.layer.LocationPuckLayer as CoreLocationPuckLayer
+import org.maplibre.compose.layer.BasicLocationPuckLayer
+import org.maplibre.compose.layer.LocationPuckLayerBuilder
 import org.maplibre.compose.layer.LocationPuckStyle
 import org.maplibre.compose.location.LocationState
 import org.maplibre.compose.location.rememberDefaultHeadingProvider
 import org.maplibre.compose.location.rememberLocationState
-import org.maplibre.compose.style.TransitionOptions
 import org.maplibre.spatialk.geojson.Position
 import org.maplibre.spatialk.units.Bearing
 import org.maplibre.spatialk.units.Length
@@ -27,6 +24,7 @@ public object LocationPuckDefaults {
    * [LocationPuckStyle.Standard].
    */
   @Composable
+  @ReadOnlyComposable
   public fun style(): LocationPuckStyle {
     val colors = MaterialTheme.colorScheme
     return LocationPuckStyle(
@@ -42,8 +40,8 @@ public object LocationPuckDefaults {
 }
 
 /**
- * [org.maplibre.compose.layer.LocationPuckLayer] with [LocationPuckDefaults.style]. Parameters and
- * behavior match the core overload.
+ * [BasicLocationPuckLayer] with [LocationPuckDefaults.style]. Parameters and behavior match the
+ * core overload.
  */
 @Composable
 @MaplibreComposable
@@ -51,40 +49,21 @@ public fun LocationPuckLayer(
   id: String,
   locationState: LocationState =
     rememberLocationState(headingProvider = rememberDefaultHeadingProvider()),
-  minZoom: Float = 0f,
-  maxZoom: Float = 24f,
-  visible: Boolean = true,
-  style: LocationPuckStyle = LocationPuckDefaults.style(),
-  locationTransition: TransitionOptions = TransitionOptions(),
-  bearingTransition: TransitionOptions = locationTransition,
-  accuracyRadiusTransition: TransitionOptions = locationTransition,
-  bearingAccuracyTransition: TransitionOptions = bearingTransition,
-  onClick: (ClickEvent.() -> ClickResult)? = null,
-  onLongClick: (ClickEvent.() -> ClickResult)? = null,
-  onDoubleClick: (ClickEvent.() -> ClickResult)? = null,
-  hitPadding: Dp = 0.dp,
+  block: LocationPuckLayerBuilder.() -> Unit = {},
 ) {
-  CoreLocationPuckLayer(
+  val defaultStyle = LocationPuckDefaults.style()
+  BasicLocationPuckLayer(
     id = id,
     locationState = locationState,
-    minZoom = minZoom,
-    maxZoom = maxZoom,
-    visible = visible,
-    style = style,
-    locationTransition = locationTransition,
-    bearingTransition = bearingTransition,
-    accuracyRadiusTransition = accuracyRadiusTransition,
-    bearingAccuracyTransition = bearingAccuracyTransition,
-    onClick = onClick,
-    onLongClick = onLongClick,
-    onDoubleClick = onDoubleClick,
-    hitPadding = hitPadding,
-  )
+  ) {
+    style = defaultStyle
+    block()
+  }
 }
 
 /**
- * [org.maplibre.compose.layer.LocationPuckLayer] with [LocationPuckDefaults.style]. Parameters and
- * behavior match the core overload.
+ * [BasicLocationPuckLayer] with [LocationPuckDefaults.style]. Parameters and behavior match the
+ * core overload.
  */
 @Composable
 @MaplibreComposable
@@ -94,36 +73,17 @@ public fun LocationPuckLayer(
   bearing: Bearing? = null,
   accuracyRadius: Length? = null,
   bearingAccuracy: Rotation? = null,
-  minZoom: Float = 0f,
-  maxZoom: Float = 24f,
-  visible: Boolean = true,
-  style: LocationPuckStyle = LocationPuckDefaults.style(),
-  locationTransition: TransitionOptions = TransitionOptions(),
-  bearingTransition: TransitionOptions = locationTransition,
-  accuracyRadiusTransition: TransitionOptions = locationTransition,
-  bearingAccuracyTransition: TransitionOptions = bearingTransition,
-  onClick: (ClickEvent.() -> ClickResult)? = null,
-  onLongClick: (ClickEvent.() -> ClickResult)? = null,
-  onDoubleClick: (ClickEvent.() -> ClickResult)? = null,
-  hitPadding: Dp = 0.dp,
+  block: LocationPuckLayerBuilder.() -> Unit = {},
 ) {
-  CoreLocationPuckLayer(
+  val defaultStyle = LocationPuckDefaults.style()
+  BasicLocationPuckLayer(
     id = id,
     location = location,
     bearing = bearing,
     accuracyRadius = accuracyRadius,
     bearingAccuracy = bearingAccuracy,
-    minZoom = minZoom,
-    maxZoom = maxZoom,
-    visible = visible,
-    style = style,
-    locationTransition = locationTransition,
-    bearingTransition = bearingTransition,
-    accuracyRadiusTransition = accuracyRadiusTransition,
-    bearingAccuracyTransition = bearingAccuracyTransition,
-    onClick = onClick,
-    onLongClick = onLongClick,
-    onDoubleClick = onDoubleClick,
-    hitPadding = hitPadding,
-  )
+  ) {
+    style = defaultStyle
+    block()
+  }
 }

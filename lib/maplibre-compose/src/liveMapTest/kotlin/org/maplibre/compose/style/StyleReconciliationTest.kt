@@ -16,6 +16,8 @@ import org.maplibre.compose.layer.TestLayer
 import org.maplibre.compose.map.FakeImageBitmap
 import org.maplibre.compose.source.GeoJsonData
 import org.maplibre.compose.source.GeoJsonSource
+import org.maplibre.compose.style.internal.StyleImageDefinition
+import org.maplibre.compose.style.internal.StyleSnapshot
 import org.maplibre.compose.testing.MapFixture
 import org.maplibre.compose.testing.MapTestResult
 import org.maplibre.compose.testing.captureWarnings
@@ -119,7 +121,7 @@ class StyleReconciliationTest {
   private fun revision(vararg layers: TestLayer, sources: List<GeoJsonSource> = emptyList()) =
     StyleSnapshot(
       sources = sources.map { it.definition() },
-      layers = layers.map { StyleSnapshot.Layer(it.definition(), Anchor.Top, null, null) },
+      layers = layers.map { StyleSnapshot.Layer(it.definition(), Anchor.Top) },
       images = emptyList(),
     )
 

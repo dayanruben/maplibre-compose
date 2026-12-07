@@ -4,6 +4,7 @@ import ClusteringFrame from "./ClusteringFrame.astro";
 import ClusteringMarker from "./ClusteringMarker.astro";
 import MapDiagram from "./MapDiagram.astro";
 import MapTerrain from "./MapTerrain.astro";
+import { zoomMotion, zoomTransform } from "./zoom-motion";
 
 // The same twelve locations appear at every zoom. Cluster centers are the
 // averages of their points; marker sizes stay fixed as the map scales.
@@ -30,21 +31,21 @@ const center = (locations: number[][]) => [
   locations.reduce((sum, point) => sum + point[0], 0) / locations.length,
   locations.reduce((sum, point) => sum + point[1], 0) / locations.length,
 ];
-const stops = [
-  { offset: 0, scale: 1 },
-  { offset: 0.2, scale: 1 },
-  { offset: 0.42, scale: 1.65 },
-  { offset: 0.58, scale: 1.65 },
-  { offset: 0.82, scale: 3 },
-  { offset: 1, scale: 3 },
-];
-const mapTransform = (scale: number) =>
-  `translate(${160 * (1 - scale)}px, ${120 * (1 - scale)}px) scale(${scale})`;
+const { duration, stops, midpoints } = zoomMotion({
+  scales: [1, 1.65, 3],
+  edgeHold: 400,
+  middleHold: 700,
+  zoomTime: 1300,
+});
+// Clusters split halfway through each zoom step, and the swap is instant, as
+// on a map.
+const [firstSplit, secondSplit] = midpoints as [number, number];
+const swap = 0.002;
 const markerTransform = ([x, y]: number[], scale: number) =>
   `translate(${160 + (x - 160) * scale}px, ${120 + (y - 120) * scale}px)`;
 const mapFrames = stops.map(({ offset, scale }) => ({
   offset,
-  transform: mapTransform(scale),
+  transform: zoomTransform(scale),
 }));
 const markerFrames = (point: number[]) =>
   stops.map(({ offset, scale }) => ({
@@ -54,22 +55,22 @@ const markerFrames = (point: number[]) =>
 const visibility = {
   cluster: [
     { offset: 0, opacity: 1 },
-    { offset: 0.34, opacity: 1 },
-    { offset: 0.36, opacity: 0 },
+    { offset: firstSplit - swap, opacity: 1 },
+    { offset: firstSplit + swap, opacity: 0 },
     { offset: 1, opacity: 0 },
   ],
   split: [
     { offset: 0, opacity: 0 },
-    { offset: 0.34, opacity: 0 },
-    { offset: 0.36, opacity: 1 },
-    { offset: 0.74, opacity: 1 },
-    { offset: 0.76, opacity: 0 },
+    { offset: firstSplit - swap, opacity: 0 },
+    { offset: firstSplit + swap, opacity: 1 },
+    { offset: secondSplit - swap, opacity: 1 },
+    { offset: secondSplit + swap, opacity: 0 },
     { offset: 1, opacity: 0 },
   ],
   points: [
     { offset: 0, opacity: 0 },
-    { offset: 0.74, opacity: 0 },
-    { offset: 0.76, opacity: 1 },
+    { offset: secondSplit - swap, opacity: 0 },
+    { offset: secondSplit + swap, opacity: 1 },
     { offset: 1, opacity: 1 },
   ],
 };
@@ -109,7 +110,8 @@ const markers = [
 
 <CameraMotion
   label="Twelve points split into clusters of seven and five, then individual points as the map zooms in"
-  duration={5600}
+  duration={duration}
+  easing="linear"
 >
   <div class="clustering-example">
     <div class="animated-view">
@@ -118,7 +120,7 @@ const markers = [
       >
         <g
           slot="map"
-          style={`transform: ${mapTransform(1.65)}`}
+          style={`transform: ${zoomTransform(1.65)}`}
           data-camera-frames={JSON.stringify(mapFrames)}
         >
           <MapTerrain />

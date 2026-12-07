@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.library.watchdog.ExemptionReason
+import kotlinx.library.watchdog.IntentionallyNullableBoolean
+import kotlinx.library.watchdog.IntentionallyOpen
 import org.maplibre.spatialk.units.Length
 import org.maplibre.spatialk.units.extensions.inMeters
 import org.maplibre.spatialk.units.extensions.meters
@@ -18,6 +21,10 @@ import org.maplibre.spatialk.units.extensions.meters
  * Implement this interface for custom location sources. Sources without permission handling can use
  * the default [permission] and [requestPermission] implementations.
  */
+@IntentionallyOpen(
+  reason = ExemptionReason.API_DESIGN,
+  description = "Implemented by callers supplying custom location sources.",
+)
 public interface LocationProvider : AutoCloseable {
   /** A stable implementation name for diagnostics, when the provider declares one. */
   public val backendId: String?
@@ -151,6 +158,7 @@ internal constructor(
     }
   }
 
+  /** Mutable builder for [LocationRequest]. */
   public class Builder internal constructor(from: LocationRequest) {
     /** See [LocationRequest.accuracy]. */
     public var accuracy: LocationAccuracy = from.accuracy
@@ -160,6 +168,9 @@ internal constructor(
 
     /** See [LocationRequest.minimumDistance]. */
     public var minimumDistance: Length = from.minimumDistance
+
+    override fun toString(): String =
+      "LocationRequest.Builder(accuracy=$accuracy, minimumInterval=$minimumInterval, minimumDistance=$minimumDistance)"
   }
 
   public companion object {
@@ -340,6 +351,11 @@ public sealed interface LocationPermission {
    *   every other platform reports `false`.
    */
   public data class NotGranted(
+    @IntentionallyNullableBoolean(
+      reason = ExemptionReason.API_DESIGN,
+      description =
+        "Null represents a platform that does not report whether permission can be requested.",
+    )
     val canRequest: Boolean?,
     val shouldShowRationale: Boolean = false,
   ) : LocationPermission

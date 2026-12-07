@@ -36,6 +36,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonPrimitive
 import org.maplibre.compose.camera.CameraPosition
+import org.maplibre.compose.camera.LocalViewport
 import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.expression.dsl.image
 import org.maplibre.compose.layer.Anchor
@@ -43,8 +44,8 @@ import org.maplibre.compose.layer.BackgroundLayer
 import org.maplibre.compose.layer.SymbolLayer
 import org.maplibre.compose.source.GeoJsonData
 import org.maplibre.compose.source.GeoJsonSource
-import org.maplibre.compose.style.GroundScaleGlobalState
-import org.maplibre.compose.style.groundScale
+import org.maplibre.compose.style.internal.GroundScaleGlobalState
+import org.maplibre.compose.style.internal.groundScale
 import org.maplibre.compose.testing.MapTestResult
 import org.maplibre.compose.testing.RgbaPixel
 import org.maplibre.compose.testing.runMapTest
@@ -62,11 +63,15 @@ class SnapshotCompositionTest {
     val source = GeoJsonSource("features", GeoJsonData.Features(featureCollectionOf()))
     val bitmap = ImageBitmap(1, 1)
     var declared by mutableStateOf(true)
-    var visible by mutableStateOf(true)
+    var layerVisible by mutableStateOf(true)
     withTestSnapshotter(
       EmptyStyle,
       content = {
-        if (declared) SymbolLayer("pin", source, visible = visible, iconImage = image(bitmap))
+        if (declared)
+          SymbolLayer("pin", source) {
+            visible = layerVisible
+            iconImage = image(bitmap)
+          }
       },
     ) { _, snapshotter ->
       val style = snapshotter.style
@@ -87,7 +92,7 @@ class SnapshotCompositionTest {
       snapshotter.capture(Request)
       assertSame(sourceHandle, style.sources[source])
       assertSame(layerHandle, style.layers["pin"])
-      visible = false
+      layerVisible = false
       snapshotter.capture(Request)
       assertEquals(JsonPrimitive("none"), style.layers["pin"]?.getProperty("visibility"))
 
@@ -130,7 +135,9 @@ class SnapshotCompositionTest {
       backgroundStyle(Blue),
       content = {
         Anchor.Above({ if (throwing) error("bad predicate") else it.id == "base" }) {
-          BackgroundLayer("over", color = const(Color.Green))
+          BackgroundLayer("over") {
+            color = const(Color.Green)
+          }
         }
       },
     ) { _, snapshotter ->
@@ -205,12 +212,10 @@ class SnapshotCompositionTest {
       withTestSnapshotter(
         backgroundStyle(Blue),
         content = {
-          SymbolLayer(
-            id = "pin",
-            source = source,
-            iconImage = image(painter, size = DpSize(16.dp, 16.dp)),
-            iconAllowOverlap = const(true),
-          )
+          SymbolLayer(id = "pin", source = source) {
+            iconImage = image(painter, size = DpSize(16.dp, 16.dp))
+            iconAllowOverlap = const(true)
+          }
         },
       ) { _, snapshotter ->
         val bitmap = snapshotter.capture(Request)
