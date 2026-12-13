@@ -42,7 +42,7 @@ class AndroidMapStateRecreationTest {
         val firstState = requireNotNull(firstActivity.mapState)
         assertTrue(firstActivity.defaultRuntimeIsShared)
 
-        runOnIdle { firstState.setCameraPosition(ExpectedCamera) }
+        runOnIdle { firstState.moveCamera(ExpectedCamera.toCameraUpdate()) }
         waitUntil(timeoutMillis = TimeoutMillis) {
           firstState.currentMapAttachment?.session?.hasCamera(ExpectedCamera) == true
         }
@@ -132,6 +132,7 @@ class MapStateRecreationActivity : ComponentActivity() {
       MaplibreMap(
         state = state,
         modifier = Modifier.fillMaxSize(),
+        cameraConstraints = CameraConstraints.Fixed,
       )
     }
   }

@@ -1,5 +1,6 @@
 package org.maplibre.compose.overlay
 
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,8 +13,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -38,9 +41,20 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.camera.DpPadding
 import org.maplibre.compose.camera.LocalViewport
+import org.maplibre.compose.camera.Viewport
 import org.maplibre.compose.map.LocalMapState
 import org.maplibre.compose.map.MapSnapshotRequest
 import org.maplibre.compose.map.MapState
@@ -50,6 +64,9 @@ import org.maplibre.compose.map.projectingViewport
 import org.maplibre.compose.map.viewportFor
 import org.maplibre.compose.style.BaseStyle
 import org.maplibre.spatialk.geojson.Position
+import org.maplibre.spatialk.units.International.Meters
+import org.maplibre.spatialk.units.Length
+import org.maplibre.spatialk.units.extensions.meters
 
 @OptIn(ExperimentalTestApi::class)
 class MapOverlayTest {
@@ -402,6 +419,352 @@ class MapOverlayTest {
     map.close()
     runtime.close()
   }
+
+  @Test
+  fun scale_bar_recomputes_labels_only_when_stops_change() = runComposeUiTest {
+    var scale by mutableDoubleStateOf(1.0)
+    var labelRequests = 0
+    val measure =
+      object : ScaleBarMeasure {
+        override val stops: List<Length> = listOf(50.meters, 100.meters, 200.meters, 500.meters)
+
+        @Composable
+        override fun getText(stop: Length): String {
+          labelRequests++
+          return "${stop.toDouble(Meters).toInt()} m"
+        }
+      }
+    setUnitDensityContent {
+      BasicScaleBar(
+        metersPerDp = { scale },
+        measures = ScaleBarMeasures(primary = measure),
+        modifier = Modifier.testTag("scale-bar"),
+      )
+    }
+    waitForIdle()
+    onNodeWithTag("scale-bar").assertIsDisplayed()
+    val initialLabels = labelRequests
+    assertTrue(initialLabels > 0)
+
+    // A tiny scale change keeps the same rounded pixel bar length and the same stop.
+    runOnIdle { scale = 1.0001 }
+    waitForIdle()
+    assertEquals(initialLabels, labelRequests)
+
+    // A larger scale change within the same stop updates the bar without recomposing labels.
+    runOnIdle { scale = 1.15 }
+    waitForIdle()
+    assertEquals(initialLabels, labelRequests)
+
+    // Crossing a stop threshold updates the displayed label.
+    runOnIdle { scale = 5.0 }
+    waitForIdle()
+    assertTrue(labelRequests > initialLabels)
+  }
+
+  @Test
+  fun disappearing_scale_bar_stays_visible_while_zooming_and_hides_after_quiet() =
+    runComposeUiTest {
+      mainClock.autoAdvance = false
+      var zoom by mutableDoubleStateOf(10.0)
+      setUnitDensityContent {
+        BasicDisappearingScaleBar(
+          metersPerDp = { 1.0 },
+          zoom = { zoom },
+          visibilityDuration = 200.milliseconds,
+          exitTransition = ExitTransition.None,
+          modifier = Modifier.testTag("disappearing-scale-bar"),
+        )
+      }
+      mainClock.advanceTimeByFrame()
+      onNodeWithTag("disappearing-scale-bar").assertIsDisplayed()
+
+      // Still visible just before expiry, then hidden once quiet exceeds visibilityDuration.
+      mainClock.advanceTimeBy(150)
+      onNodeWithTag("disappearing-scale-bar").assertIsDisplayed()
+
+      mainClock.advanceTimeBy(100)
+      onNodeWithTag("disappearing-scale-bar").assertDoesNotExist()
+
+      zoom = 12.0
+      mainClock.advanceTimeByFrame()
+      onNodeWithTag("disappearing-scale-bar").assertIsDisplayed()
+    }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun disappearing_timer_extends_and_shortens_deadlines_on_shared_clock() = runTest {
+    var zoom by mutableDoubleStateOf(10.0)
+    var duration by mutableStateOf(200.milliseconds)
+    var visible = false
+
+    val job = launch {
+      runDisappearingTimer(
+        value = { zoom },
+        visibilityDuration = { duration },
+        timeSource = testScheduler.timeSource,
+      ) {
+        visible = it
+      }
+    }
+    runCurrent()
+    assertTrue(visible)
+
+    // Extending via rapid zoom updates keeps the bar visible until 200ms after the last change.
+    advanceTimeBy(150)
+    runCurrent()
+    assertTrue(visible)
+    zoom = 10.5
+    Snapshot.sendApplyNotifications()
+    runCurrent()
+
+    advanceTimeBy(199)
+    runCurrent()
+    assertTrue(visible)
+    advanceTimeBy(1)
+    runCurrent()
+    assertFalse(visible)
+
+    // Shortening duration from 3s to 200ms wakes earlier rather than waiting 3s.
+    duration = 3.seconds
+    zoom = 11.0
+    Snapshot.sendApplyNotifications()
+    runCurrent()
+    assertTrue(visible)
+
+    advanceTimeBy(50)
+    duration = 200.milliseconds
+    zoom = 11.5
+    Snapshot.sendApplyNotifications()
+    runCurrent()
+    advanceTimeBy(199)
+    runCurrent()
+    assertTrue(visible)
+    advanceTimeBy(1)
+    runCurrent()
+    assertFalse(visible)
+
+    // Transitioning from Duration.INFINITE to a finite duration hides after the finite duration.
+    duration = Duration.INFINITE
+    zoom = 12.0
+    Snapshot.sendApplyNotifications()
+    runCurrent()
+    advanceTimeBy(10_000)
+    runCurrent()
+    assertTrue(visible)
+
+    duration = 200.milliseconds
+    zoom = 12.5
+    Snapshot.sendApplyNotifications()
+    runCurrent()
+    advanceTimeBy(199)
+    runCurrent()
+    assertTrue(visible)
+    advanceTimeBy(1)
+    runCurrent()
+    assertFalse(visible)
+
+    job.cancel()
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun disappearing_timer_still_hides_after_zero_duration_on_immediate_dispatcher() = runTest {
+    var zoom by mutableDoubleStateOf(10.0)
+    var duration by mutableStateOf(Duration.ZERO)
+    var visible = true
+
+    val job =
+      launch(UnconfinedTestDispatcher(testScheduler), start = CoroutineStart.UNDISPATCHED) {
+        runDisappearingTimer(
+          value = { zoom },
+          visibilityDuration = { duration },
+          timeSource = testScheduler.timeSource,
+        ) {
+          visible = it
+        }
+      }
+    assertFalse(visible)
+
+    duration = 20.milliseconds
+    zoom = 11.0
+    Snapshot.sendApplyNotifications()
+    assertTrue(visible)
+
+    advanceTimeBy(19)
+    runCurrent()
+    assertTrue(visible)
+    advanceTimeBy(1)
+    runCurrent()
+    assertFalse(visible)
+
+    job.cancel()
+  }
+
+  @Test
+  fun projectionOnlyViewportChangeRecomposesChildTakingViewport() = runComposeUiTest {
+    val runtime = mapRuntimeForTest(mainDispatcher = UnconfinedMain)
+    val map = runtime.createMapState(baseStyle = BaseStyle.Empty)
+    val camera = CameraPosition(center = Position(0.0, 0.0), zoom = 4.0)
+    val size = DpSize(300.dp, 300.dp)
+    val observed = mutableListOf<Any?>()
+    map.setViewportForTest(Viewport(camera, size, transformKey = "perspective"))
+    setUnitDensityContent {
+      MapOverlayHost(
+        overlay = {
+          val viewport = LocalViewport.current
+          if (viewport != null) ViewportKeyObserver(viewport) { observed += it }
+        },
+        mapState = map,
+        modifier = Modifier.size(300.dp),
+      )
+    }
+    waitForIdle()
+    assertEquals(listOf<Any?>("perspective"), observed)
+
+    runOnIdle { map.setViewportForTest(Viewport(camera, size, transformKey = "oblique")) }
+    waitForIdle()
+    assertEquals(listOf<Any?>("perspective", "oblique"), observed)
+    map.close()
+    runtime.close()
+  }
+
+  @Test
+  fun geographic_layout_places_mixed_aligned_placed_at_and_placed_towards_children_together() =
+    runComposeUiTest {
+      val runtime = mapRuntimeForTest()
+      val map = runtime.createMapState(BaseStyle.Empty)
+      val occludedTarget = Position(180.0, 150.0)
+      val occludedOutsideTarget = Position(1000.0, 250.0)
+      map.setViewportForTest(
+        projectingViewport(
+          size = DpSize(300.dp, 300.dp),
+          isOccluded = { it == occludedTarget || it == occludedOutsideTarget },
+        ) { position ->
+          DpOffset(position.longitude.dp, position.latitude.dp)
+        },
+      )
+      val outsideState = PlacedTowardsState()
+      val occludedTowardsState = PlacedTowardsState()
+      val insideState = PlacedTowardsState()
+
+      setUnitDensityContent {
+        MapOverlayHost(
+          mapState = map,
+          modifier = Modifier.size(300.dp).testTag("map"),
+          overlay = {
+            Box(Modifier.size(12.dp).align(Alignment.TopStart).testTag("aligned-start"))
+            Box(
+              Modifier.placedAt(Position(60.0, 80.0), Alignment.Center).size(10.dp).testTag("at-1"),
+            )
+            Box(
+              Modifier.placedAt(occludedTarget, Alignment.Center)
+                .size(10.dp)
+                .testTag("at-occluded"),
+            )
+            Box(
+              Modifier.placedTowards(Position(1000.0, 150.0), outsideState)
+                .size(10.dp)
+                .testTag("towards-outside"),
+            )
+            Box(
+              Modifier.placedAt(Position(200.0, 220.0), Alignment.TopStart)
+                .size(16.dp)
+                .testTag("at-2"),
+            )
+            Box(
+              Modifier.placedTowards(occludedOutsideTarget, occludedTowardsState)
+                .size(10.dp)
+                .testTag("towards-occluded"),
+            )
+            Box(
+              Modifier.placedTowards(Position(150.0, 150.0), insideState)
+                .size(10.dp)
+                .testTag("towards-inside"),
+            )
+            Box(Modifier.size(14.dp).align(Alignment.BottomEnd).testTag("aligned-end"))
+          },
+        )
+      }
+      waitForIdle()
+
+      val mapBounds = onNodeWithTag("map").getUnclippedBoundsInRoot()
+      val alignedStart = onNodeWithTag("aligned-start").getUnclippedBoundsInRoot()
+      assertEquals(mapBounds.left, alignedStart.left)
+      assertEquals(mapBounds.top, alignedStart.top)
+
+      val alignedEnd = onNodeWithTag("aligned-end").getUnclippedBoundsInRoot()
+      assertEquals(mapBounds.right, alignedEnd.right)
+      assertEquals(mapBounds.bottom, alignedEnd.bottom)
+
+      val at1 = onNodeWithTag("at-1").getUnclippedBoundsInRoot()
+      assertEquals(mapBounds.left + 55.dp, at1.left)
+      assertEquals(mapBounds.top + 75.dp, at1.top)
+
+      val at2 = onNodeWithTag("at-2").getUnclippedBoundsInRoot()
+      assertEquals(mapBounds.left + 200.dp, at2.left)
+      assertEquals(mapBounds.top + 220.dp, at2.top)
+
+      onNodeWithTag("at-occluded").assertIsNotDisplayed()
+      onNodeWithTag("towards-outside").assertIsDisplayed()
+      assertTrue(outsideState.isPlaced)
+      assertEquals(90f, outsideState.angleDegrees, 1f)
+
+      // placedTowards is not hidden by globe occlusion.
+      onNodeWithTag("towards-occluded").assertIsDisplayed()
+      assertTrue(occludedTowardsState.isPlaced)
+
+      onNodeWithTag("towards-inside").assertIsNotDisplayed()
+      assertFalse(insideState.isPlaced)
+
+      map.close()
+      runtime.close()
+    }
+
+  @Test
+  fun placed_at_with_match_parent_size_still_enters_the_projection_batch() = runComposeUiTest {
+    val runtime = mapRuntimeForTest()
+    val map = runtime.createMapState(BaseStyle.Empty)
+    map.setViewportForTest(
+      projectingViewport(DpSize(300.dp, 300.dp)) { position ->
+        DpOffset(position.longitude.dp, position.latitude.dp)
+      },
+    )
+    setUnitDensityContent {
+      MapOverlayHost(
+        mapState = map,
+        modifier = Modifier.size(300.dp).testTag("map"),
+        overlay = {
+          Box(
+            Modifier.matchParentSize()
+              .placedAt(Position(10.0, 20.0), Alignment.TopStart)
+              .testTag("full-placed"),
+          )
+          Box(
+            Modifier.placedAt(Position(80.0, 90.0), Alignment.TopStart)
+              .size(10.dp)
+              .testTag("second-placed"),
+          )
+        },
+      )
+    }
+    waitForIdle()
+    val mapBounds = onNodeWithTag("map").getUnclippedBoundsInRoot()
+    val fullBounds = onNodeWithTag("full-placed").getUnclippedBoundsInRoot()
+    assertEquals(mapBounds.left + 10.dp, fullBounds.left)
+    assertEquals(mapBounds.top + 20.dp, fullBounds.top)
+    assertEquals(300.dp, fullBounds.right - fullBounds.left)
+    val secondBounds = onNodeWithTag("second-placed").getUnclippedBoundsInRoot()
+    assertEquals(mapBounds.left + 80.dp, secondBounds.left)
+    assertEquals(mapBounds.top + 90.dp, secondBounds.top)
+    map.close()
+    runtime.close()
+  }
+}
+
+@Composable
+private fun ViewportKeyObserver(viewport: Viewport, onObserved: (Any?) -> Unit) {
+  SideEffect { onObserved(viewport.transformKey) }
 }
 
 /**

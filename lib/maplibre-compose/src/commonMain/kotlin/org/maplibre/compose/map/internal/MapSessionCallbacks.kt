@@ -13,7 +13,7 @@ import org.maplibre.compose.style.internal.StyleBinding
  * The sink that a session reports to. [onStyleChanged], [onStyleReady], [onStyleFailed], and
  * [onStyleSourcesChanged] are the style handshake: the session offers a binding, reports the
  * composition ready or a source changed for the binding it holds, and reports that a style request
- * failed. [onEvent], [onGestureActive], and [onViewportChanged] refer to no binding.
+ * failed. [onEvent] and [onGestureActive] refer to no binding.
  */
 internal interface MapSessionCallbacks {
   /** Offers the binding for a loaded style, or null when no binding is current. */
@@ -30,6 +30,10 @@ internal interface MapSessionCallbacks {
 
   /** Reports that the engine changed the metadata of source [sourceId], such as its TileJSON. */
   fun onStyleSourcesChanged(map: MapSession, sourceId: String)
+
+  /** Whether any collector is observing [org.maplibre.compose.map.MapState.events]. */
+  val hasEventSubscribers: Boolean
+    get() = true
 
   /** Reports one engine event whose producing identity is still current. */
   fun onEvent(map: MapSession, event: MapEvent)
@@ -51,15 +55,6 @@ internal interface MapSessionCallbacks {
    * recognizer reports them.
    */
   fun onGestureMoved(map: MapSession, components: Set<CameraComponent>)
-
-  /** Reports a viewport the map adopted without a camera event, such as after a resize. */
-  fun onViewportChanged(map: MapSession)
-
-  /**
-   * Reports that [MapSession.isCameraMoving] changed without a camera event, such as when an
-   * animation's caller resumes after the camera already came to rest.
-   */
-  fun onCameraMotionChanged(map: MapSession)
 }
 
 internal object EmptyMapSessionCallbacks : MapSessionCallbacks {
@@ -71,6 +66,9 @@ internal object EmptyMapSessionCallbacks : MapSessionCallbacks {
 
   override fun onStyleSourcesChanged(map: MapSession, sourceId: String) = Unit
 
+  override val hasEventSubscribers: Boolean
+    get() = false
+
   override fun onEvent(map: MapSession, event: MapEvent) = Unit
 
   override fun resolveMissingImage(map: MapSession, imageId: String) = Unit
@@ -78,25 +76,19 @@ internal object EmptyMapSessionCallbacks : MapSessionCallbacks {
   override fun onGestureActive(map: MapSession, active: Boolean) = Unit
 
   override fun onGestureMoved(map: MapSession, components: Set<CameraComponent>) = Unit
-
-  override fun onViewportChanged(map: MapSession) = Unit
-
-  override fun onCameraMotionChanged(map: MapSession) = Unit
 }
 
 /**
  * Routes a session's reports to [owner]'s style and attachment authorities.
  *
- * [onStyleBound] runs after [owner] accepts the binding that [onStyleChanged] offers. A
- * presentation uses it to hand the binding to its style composition and resynchronize the camera; a
- * session with no presentation passes nothing.
+ * [onStyleBound] hands an accepted binding to the presentation's style composition.
  */
 internal class MapStateCallbacks(
   private val owner: MapState,
-  private val onStyleBound: (map: MapSession, style: StyleBinding?) -> Unit = { _, _ -> },
+  private val onStyleBound: (StyleBinding?) -> Unit = {},
 ) : MapSessionCallbacks {
   override fun onStyleChanged(map: MapSession, style: StyleBinding?) {
-    if (owner.styleAuthority.updateLoadedStyle(map, style)) onStyleBound(map, style)
+    if (owner.styleAuthority.updateLoadedStyle(map, style)) onStyleBound(style)
   }
 
   override fun onStyleReady(map: MapSession) {
@@ -121,6 +113,9 @@ internal class MapStateCallbacks(
     }
   }
 
+  override val hasEventSubscribers: Boolean
+    get() = owner.attachmentAuthority.hasEventSubscribers
+
   override fun onEvent(map: MapSession, event: MapEvent) {
     owner.attachmentAuthority.onEvent(map, event)
   }
@@ -135,13 +130,5 @@ internal class MapStateCallbacks(
 
   override fun onGestureMoved(map: MapSession, components: Set<CameraComponent>) {
     owner.attachmentAuthority.gestureMoved(map, components)
-  }
-
-  override fun onViewportChanged(map: MapSession) {
-    owner.attachmentAuthority.synchronizeCamera(map)
-  }
-
-  override fun onCameraMotionChanged(map: MapSession) {
-    owner.attachmentAuthority.synchronizeCameraMotion(map)
   }
 }

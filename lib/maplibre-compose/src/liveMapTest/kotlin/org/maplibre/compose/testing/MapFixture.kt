@@ -133,6 +133,7 @@ internal expect fun createMapFixture(extent: MapExtent = MapFixture.DefaultExten
  */
 internal expect suspend fun withTestMapRuntime(
   provider: MapResourceProvider? = null,
+  plugins: List<org.maplibre.compose.map.MapPlugin> = emptyList(),
   block: suspend (MapRuntime) -> Unit,
 )
 
@@ -171,7 +172,7 @@ internal class RecordingMapCallbacks(
   private var callbacks: MapSessionCallbacks? = null
 
   fun bindState(state: MapState) {
-    callbacks = MapStateCallbacks(state) { map, _ -> callbacks?.onViewportChanged(map) }
+    callbacks = MapStateCallbacks(state)
   }
 
   val events: RecordingList<String> = RecordingList()
@@ -221,14 +222,5 @@ internal class RecordingMapCallbacks(
   override fun onGestureMoved(map: MapSession, components: Set<CameraComponent>) {
     events += "moved(${components.sorted().joinToString()})"
     callbacks?.onGestureMoved(map, components)
-  }
-
-  override fun onViewportChanged(map: MapSession) {
-    events += "viewportChanged"
-    callbacks?.onViewportChanged(map)
-  }
-
-  override fun onCameraMotionChanged(map: MapSession) {
-    callbacks?.onCameraMotionChanged(map)
   }
 }

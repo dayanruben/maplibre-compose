@@ -19,6 +19,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.time.Duration
+import org.maplibre.compose.camera.CameraUpdate
 import org.maplibre.compose.demoapp.Demo
 import org.maplibre.compose.demoapp.DemoAppState
 import org.maplibre.compose.demoapp.DemoDestination
@@ -30,8 +31,8 @@ import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.expression.value.LineCap
 import org.maplibre.compose.expression.value.LineJoin
 import org.maplibre.compose.interaction.MapInteractions
-import org.maplibre.compose.layer.BasicLocationPuckLayer
 import org.maplibre.compose.layer.LineLayer
+import org.maplibre.compose.location.LocationPuckLayer
 import org.maplibre.compose.map.LocalMapState
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.source.GeoJsonData
@@ -159,9 +160,7 @@ object LiveTrackingDemo : Demo {
           crossing = Crossing(distance, outbound)
         }
         if (followVehicle && !mapState.isCameraMoving) {
-          mapState.setCameraPosition(
-            mapState.cameraPosition.copy(center = positionAt(crossing.distance)),
-          )
+          mapState.moveCamera(CameraUpdate(center = positionAt(crossing.distance)))
         }
       }
     }
@@ -191,7 +190,9 @@ object LiveTrackingDemo : Demo {
               properties = null,
             ),
           ),
-        )
+        ) {
+          synchronousTiling = true
+        }
       LineLayer(id = "remaining-crossing", source = remainingSource) {
         color = const(Color(0xFF0077B6))
         width = const(5.dp)
@@ -201,7 +202,7 @@ object LiveTrackingDemo : Demo {
     }
 
     // Position and route share the frame clock, so the puck must not add another animation.
-    BasicLocationPuckLayer(
+    LocationPuckLayer(
       id = "ferry-vehicle",
       location = vehiclePosition,
       bearing = bearingAt(crossing.distance, crossing.outbound),

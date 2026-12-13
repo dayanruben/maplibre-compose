@@ -1,7 +1,11 @@
 package org.maplibre.compose.map.internal
 
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import org.maplibre.nativeffi.FramePacingOptions
+import org.maplibre.nativeffi.AcquiredFrameHandle
+import org.maplibre.nativeffi.GpuSync
+import org.maplibre.nativeffi.GpuSyncKind
+import org.maplibre.nativeffi.GpuSyncKindFlag
+import org.maplibre.nativeffi.TextureReadbackResult
 
 /** Pixel-aligned destination for a completed render target in a Compose draw scope. */
 internal data class MapDestination(
@@ -24,13 +28,33 @@ internal data class MapDestination(
  * successful completion, the host keeps [target] presentable until a newer completed target is
  * drawn or the host closes, including across resize.
  */
-internal data class MapFrame(val target: MapRenderTarget) {
+internal class MapFrame(target: MapRenderTarget) {
+  /** The target rendered into. Updated to the acquired extent when an exported ring rounds size. */
+  var target: MapRenderTarget = target
+    internal set
+
   /** The index of the texture in [target]'s ring that the acquired frame is in. */
   var slot: Int = 0
 
   /**
+   * The physical size and scale factor the acquired frame actually rendered at, when reported by
+   * [AcquiredFrameHandle.getInfo], or null when [target]'s extent applies.
+   */
+  var renderedExtent: MapExtent? = null
+
+  /**
+   * The acquired frame handle for hosts that import exported ring textures in
+   * [MapHost.completeProducerAccess]. Valid until [releaseAfterReads] runs.
+   */
+  var acquiredFrame: AcquiredFrameHandle? = null
+
+  /** Pixels read back into system memory for a host presenting from an offscreen target. */
+  var readback: TextureReadbackResult? = null
+
+  /**
    * Native ownership, transferred to the host after rendering. The argument reports whether the
-   * consumer finished its GPU reads; false abandons the session before releasing the frame.
+   * consumer finished its GPU reads; false detaches or abandons the session so no draw reuses the
+   * frame.
    */
   var releaseAfterReads: ((consumerCompleted: Boolean) -> Unit)? = null
 }
@@ -43,23 +67,6 @@ internal sealed interface MapFrameAcquisition {
   data object NotReady : MapFrameAcquisition
 }
 
-/** How a render session's frames are demanded. */
-internal sealed interface FrameDemands {
-  /**
-   * The session demands its own frames at display refreshes, paced with [options]. Frame passes
-   * only take frame results. A pass that finds other options than the session's gives the session
-   * the new ones.
-   */
-  data class Paced(val options: FramePacingOptions) : FrameDemands
-
-  /**
-   * The session's redraw wake asks the host for a frame pass, which demands one frame. The host
-   * schedules the pass at its next display frame, and the session has one demand at a time, so the
-   * host's own clock paces rendering.
-   */
-  data object OnRedraw : FrameDemands
-}
-
 /** The map session's view of its host, handed to [MapRenderer.onSurfaceAvailable]. */
 internal interface MapHostSession {
   /** Logical host closure rejects a delayed surface offer before physical teardown finishes. */
@@ -68,18 +75,28 @@ internal interface MapHostSession {
   val backends: RenderBackendPair
 
   /**
-   * Who demands the frames of a render session attached to this host. Read on the renderer thread
-   * at every frame pass.
-   */
-  val frameDemands: FrameDemands
-    get() = FrameDemands.OnRedraw
-
-  /**
    * Whether the host draws the frames it schedules. A paused host draws none, so the session gets
    * no frame demands until the host asks for a frame again.
    */
   val drawsFrames: Boolean
     get() = true
+
+  /**
+   * Producer completion sync kinds accepted by this host. Empty ([GpuSyncKindFlag.NONE]) requests
+   * frames whose producer GPU work has already finished on the CPU.
+   */
+  val producerSyncKinds: GpuSyncKindFlag
+    get() = GpuSyncKindFlag.NONE
+
+  /**
+   * Ensures the producer rendering represented by [sync] is visible before the host reads the
+   * acquired frame. Called on the renderer thread while the acquired frame is live.
+   */
+  fun awaitProducerSync(sync: GpuSync) {
+    check(sync.kind == GpuSyncKind.CPU_COMPLETE) {
+      "The host draws only frames whose producer work is complete, not ${sync.kind}"
+    }
+  }
 
   /** Asks the host to schedule another frame. Safe to call from any thread; requests coalesce. */
   fun requestFrame()
@@ -109,16 +126,16 @@ internal interface MapHostSession {
 internal interface MapHost : AutoCloseable {
   val backends: RenderBackendPair
 
-  /** See [MapHostSession.frameDemands]. */
-  val frameDemands: FrameDemands
-    get() = FrameDemands.OnRedraw
+  /** See [MapHostSession.producerSyncKinds]. */
+  val producerSyncKinds: GpuSyncKindFlag
+    get() = GpuSyncKindFlag.NONE
 
-  /**
-   * Resizes the host's render target, called before the next [acquireFrame] whenever the extent
-   * changed. A host that cannot resize in place reallocates and reports a new
-   * [MapRenderTarget.generation].
-   */
-  fun resize(extent: MapExtent) {}
+  /** See [MapHostSession.awaitProducerSync]. */
+  fun awaitProducerSync(sync: GpuSync) {
+    check(sync.kind == GpuSyncKind.CPU_COMPLETE) {
+      "The host draws only frames whose producer work is complete, not ${sync.kind}"
+    }
+  }
 
   /**
    * Acquires the next frame to render into. Returns [MapFrameAcquisition.NotReady] when the
@@ -144,6 +161,8 @@ internal interface MapHost : AutoCloseable {
 
   /** Releases ownership that was not transferred to the consumer, including on failure. */
   fun releaseFrame(frame: MapFrame) {
+    frame.acquiredFrame = null
+    frame.readback = null
     frame.releaseAfterReads?.invoke(true)
     frame.releaseAfterReads = null
   }
@@ -159,6 +178,9 @@ internal interface MapHost : AutoCloseable {
     action()
     return true
   }
+
+  /** Queues a platform transaction that must precede the window draw. */
+  fun present(destination: MapDestination) {}
 
   /**
    * Draws the texture in [slot] of [target] at [destination], clipped in the Compose scene, and

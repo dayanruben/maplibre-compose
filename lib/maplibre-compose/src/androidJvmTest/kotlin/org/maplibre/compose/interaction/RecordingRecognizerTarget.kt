@@ -26,11 +26,14 @@ internal class RecordingRecognizerTarget(private val state: MapState) : GestureI
 
   var result: (GestureInput) -> GestureResult = { NoResult }
 
+  var isInstantClick: suspend (ClickEvent) -> Boolean = { false }
+
   init {
     state.inputAttachment =
       MapInputAttachment(
         target = this,
         captureClickPath = { null },
+        isInstantClick = { isInstantClick(it) },
         gestureOptions = { GestureOptions.Standard },
         interactions = { MapInteractions.None },
         setEngaged = {},
@@ -45,11 +48,6 @@ internal class RecordingRecognizerTarget(private val state: MapState) : GestureI
   }
 
   override fun positionFromScreenLocation(offset: DpOffset): Position? = null
-
-  override fun observeInput(): Long = state.gestureAuthority.observeInput()
-
-  override val inputGeneration: Long
-    get() = state.gestureAuthority.generation
 
   override fun acquireGesture(): CameraInputToken =
     object : CameraInputToken {
@@ -79,8 +77,6 @@ internal class RecordingRecognizerTarget(private val state: MapState) : GestureI
     inputs += input
     return result(input)
   }
-
-  override fun tickGestures(timeMs: Double): GestureResult = NoResult
 
   companion object {
     val NoResult =

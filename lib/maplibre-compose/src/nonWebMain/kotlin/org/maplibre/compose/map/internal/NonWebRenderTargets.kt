@@ -1,19 +1,88 @@
 package org.maplibre.compose.map.internal
 
 import androidx.compose.runtime.Immutable
+import org.maplibre.nativeffi.Completion
+import org.maplibre.nativeffi.GpuDeviceDescriptor
+import org.maplibre.nativeffi.GpuDeviceHandle
+import org.maplibre.nativeffi.GpuDeviceOptions
+import org.maplibre.nativeffi.GpuExportKindFlag
+import org.maplibre.nativeffi.MapHandle
 import org.maplibre.nativeffi.NativePointer
-import org.maplibre.nativeffi.OpenGlContextDescriptor
+import org.maplibre.nativeffi.RenderAttachOptions
 import org.maplibre.nativeffi.VulkanBorrowedTexture
 import org.maplibre.nativeffi.VulkanContextDescriptor
 
+/** How an [ExportedRingTarget] obtains its FFI [GpuDeviceHandle]. */
+internal interface ExportedRingDevice {
+  fun acquire(): DeviceLease<GpuDeviceHandle>
+
+  /** Wraps a host-owned GPU device (for example, Compose's Metal device on macOS). */
+  data class Wrapped(val descriptor: GpuDeviceDescriptor) : ExportedRingDevice {
+    override fun acquire() = DeviceLease(GpuDeviceHandle.wrap(descriptor))
+  }
+
+  /** Creates a dedicated FFI GPU device matching the host's backend and adapter. */
+  data class Created(val options: GpuDeviceOptions) : ExportedRingDevice {
+    override fun acquire() = DeviceLease(GpuDeviceHandle.create(options))
+  }
+}
+
+/**
+ * A ring of textures allocated, resized, and exported by MapLibre Native FFI on its own worker.
+ *
+ * The host imports each acquired frame's texture (Android hardware buffer, IOSurface, DXGI handle,
+ * or Vulkan opaque fd) in `completeProducerAccess` and lets FFI manage ring allocations across
+ * resizes and scale-factor changes.
+ */
+@Immutable
+internal data class ExportedRingTarget(
+  val device: ExportedRingDevice,
+  val exportKinds: GpuExportKindFlag,
+  val textureCount: UInt = 2u,
+  val androidHardwareBufferUsage: ULong = 0uL,
+  override val backend: MapRenderBackend,
+  override val extent: MapExtent,
+  override val generation: Long,
+) : MapRenderTarget
+
+/** One session's use of a device. Release it once, reporting whether the device was lost. */
+internal class DeviceLease<T : AutoCloseable>(
+  val handle: T,
+  private val onRelease: (lost: Boolean) -> Unit = { handle.close() },
+) {
+  fun release(lost: Boolean = false) = onRelease(lost)
+}
+
+/**
+ * An offscreen texture MapLibre allocates and owns on a device matching [backend]. After each
+ * rendered frame, the presentation controller reads pixels back into [MapFrame.readback] for a host
+ * that cannot share GPU memory with Compose.
+ */
+@Immutable
+internal data class ReadbackTarget(
+  override val backend: MapRenderBackend,
+  override val extent: MapExtent,
+  override val generation: Long,
+) : MapRenderTarget
+
 /**
  * A platform window that MapLibre presents to with a graphics context that it creates, rendering on
- * its own worker. A platform source set defines each kind and attaches it through
- * `attachPlatformTarget`.
+ * its own worker.
  */
 internal interface PlatformWindowTarget : MapRenderTarget {
-  /** The platform's window object. A different one needs the session to present to it instead. */
-  val window: Any
+  /** Acquires the device the session renders on until it detaches. */
+  fun acquireDevice(): DeviceLease<GpuDeviceHandle>
+
+  /** Attaches this platform window target directly to [map]. */
+  fun attach(
+    map: MapHandle,
+    extent: MapExtent,
+    device: GpuDeviceHandle?,
+    options: RenderAttachOptions,
+  ): Completion<Unit>
+
+  /** Replaces [map]'s target with this platform window target. */
+  fun replaceTarget(map: MapHandle, extent: MapExtent): Completion<*>
 }
 
 /** A `VkImage` MapLibre renders into. */
@@ -76,7 +145,7 @@ internal data class MetalSurfaceTarget(
 @Immutable
 internal data class OpenGlTextureTarget(
   /** The context [textureName] belongs to. */
-  val context: OpenGlContextDescriptor,
+  val context: GpuDeviceDescriptor,
   /** GL texture name. */
   val textureName: Int,
   /** GL texture target, such as `GL_TEXTURE_2D`. */
@@ -99,7 +168,7 @@ internal data class OpenGlTextureTarget(
 @Immutable
 internal data class OpenGlSurfaceTarget(
   /** The context for [surface]. */
-  val context: OpenGlContextDescriptor,
+  val context: GpuDeviceDescriptor,
   /** Provider-native surface handle. */
   val surface: NativePointer,
   override val extent: MapExtent,

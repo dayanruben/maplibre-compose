@@ -6,6 +6,7 @@ import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.maplibre.compose.camera.CameraConstraints
 import org.maplibre.compose.camera.CameraPosition
@@ -32,10 +33,10 @@ class MapVisibleAreaTest {
     createMapFixture().use {
       it.loadStyle(BaseStyle.Empty)
       it.awaitMapReady()
-      it.state.setCameraPosition(Camera)
+      it.state.moveCamera(Camera.toCameraUpdate())
       it.pumpUntil("the camera to apply") { it.session.hasNativeCamera(Camera) }
 
-      val box = assertNotNull(it.state.viewport?.visibleBounds)
+      val box = assertNotNull(it.state.viewport?.visibleBounds())
       assertContains(box, Camera.center, "the camera target")
       assertTrue(box.northeast.latitude > box.southwest.latitude, "the box should span latitude")
       assertTrue(box.northeast.longitude > box.southwest.longitude, "the box should span longitude")
@@ -45,13 +46,14 @@ class MapVisibleAreaTest {
   @Test
   fun the_bounding_box_covers_a_proper_rotated_and_pitched_region(): MapTestResult = runMapTest {
     createMapFixture().use {
+      it.session.setCameraConstraints(CameraConstraints.Fixed)
       it.loadStyle(BaseStyle.Empty)
       it.awaitMapReady()
-      it.state.setCameraPosition(RotatedCamera)
+      it.state.moveCamera(RotatedCamera.toCameraUpdate())
       it.pumpUntil("the camera to rotate") { it.session.hasNativeCamera(RotatedCamera) }
 
-      val region = assertNotNull(it.state.viewport?.visibleRegion)
-      val box = assertNotNull(it.state.viewport?.visibleBounds)
+      val region = assertNotNull(it.state.viewport?.visibleRegion())
+      val box = assertNotNull(it.state.viewport?.visibleBounds())
       assertContains(box, region.farLeft, "the far left corner")
       assertContains(box, region.farRight, "the far right corner")
       assertContains(box, region.nearLeft, "the near left corner")
@@ -74,10 +76,10 @@ class MapVisibleAreaTest {
     createMapFixture().use {
       it.loadStyle(BaseStyle.Empty)
       it.awaitMapReady()
-      it.state.setCameraPosition(AntimeridianCamera)
+      it.state.moveCamera(AntimeridianCamera.toCameraUpdate())
       it.pumpUntil("the camera to apply") { it.session.hasNativeCamera(AntimeridianCamera) }
 
-      val box = assertNotNull(it.state.viewport?.visibleBounds)
+      val box = assertNotNull(it.state.viewport?.visibleBounds())
       // A wrapped hull would span nearly the whole world instead of the short interval, which may
       // extend past ±180.
       assertTrue(
@@ -85,7 +87,7 @@ class MapVisibleAreaTest {
         "the box should span the short way around the antimeridian, was $box",
       )
       assertContains(box, Position(AntimeridianCamera.center.longitude, 47.0), "the target")
-      val region = assertNotNull(it.state.viewport?.visibleRegion)
+      val region = assertNotNull(it.state.viewport?.visibleRegion())
       for (corner in region.corners()) assertContains(box, corner, "an antimeridian corner")
       assertTrue(region.farRight.longitude > 180.0, "the right corner should keep its world copy")
     }
@@ -98,14 +100,14 @@ class MapVisibleAreaTest {
       it.loadStyle(BaseStyle.Empty)
       it.awaitMapReady()
       val camera = CameraPosition(center = Position(179.0, 0.0), zoom = 1.0)
-      it.state.setCameraPosition(camera)
+      it.state.moveCamera(camera.toCameraUpdate())
       it.pumpUntil("the repeated-world camera to apply") {
         abs(it.session.getCameraPosition().zoom - camera.zoom) < 0.01 &&
           abs(it.session.getCameraPosition().center.longitude - camera.center.longitude) < 0.01
       }
 
-      val region = assertNotNull(it.state.viewport?.visibleRegion)
-      val box = assertNotNull(it.state.viewport?.visibleBounds)
+      val region = assertNotNull(it.state.viewport?.visibleRegion())
+      val box = assertNotNull(it.state.viewport?.visibleBounds())
       // At zoom 1 a world is 1024 dp wide. A 1600 dp viewport spans 562.5 degrees.
       val expectedSpan = 360.0 * 1600.0 / 1024.0
       assertEquals(expectedSpan, region.farRight.longitude - region.farLeft.longitude, 1e-5)
@@ -128,14 +130,18 @@ class MapVisibleAreaTest {
         it.loadStyle(BaseStyle.Empty)
         it.awaitMapReady()
         // A camera centered on the west edge, then bounds that exclude its left half.
-        it.state.setCameraPosition(CameraPosition(center = Position(-10.0, 56.0), zoom = 4.0))
+        it.state.moveCamera(
+          CameraPosition(center = Position(-10.0, 56.0), zoom = 4.0).toCameraUpdate(),
+        )
         it.settle()
         it.session.setCameraConstraints(CameraConstraints { boundingBox = bounds })
         it.settle()
         assertRegionInside(bounds, it.session, "after the bounds apply")
 
         // Too far out for the bounds to fill the view: the zoom stops where they do.
-        it.state.setCameraPosition(CameraPosition(center = Position(15.0, 55.0), zoom = 1.0))
+        it.state.moveCamera(
+          CameraPosition(center = Position(15.0, 55.0), zoom = 1.0).toCameraUpdate(),
+        )
         it.settle()
         assertTrue(it.session.getCameraPosition().zoom > 2.0, "the zoom should be raised")
         assertRegionInside(bounds, it.session, "after zooming out")
@@ -145,9 +151,10 @@ class MapVisibleAreaTest {
   @Test
   fun a_viewport_keeps_projecting_its_frame_after_the_camera_moves(): MapTestResult = runMapTest {
     createMapFixture().use {
+      it.session.setCameraConstraints(CameraConstraints.Fixed)
       it.loadStyle(BaseStyle.Empty)
       it.awaitMapReady()
-      it.state.setCameraPosition(RotatedCamera)
+      it.state.moveCamera(RotatedCamera.toCameraUpdate())
       it.pumpUntil("the camera to rotate") { it.session.hasNativeCamera(RotatedCamera) }
       val viewport = assertNotNull(it.state.viewport)
       val center = viewport.cameraPosition.center
@@ -156,18 +163,41 @@ class MapVisibleAreaTest {
       val screenCenter = DpOffset(viewport.size.width / 2, viewport.size.height / 2)
 
       val moved = Camera.copy(center = Position(25.0, 40.0), zoom = 7.0)
-      it.state.setCameraPosition(moved)
+      it.state.moveCamera(moved.toCameraUpdate())
       it.pumpUntil("the camera to move") { it.session.hasNativeCamera(moved) }
 
       assertNear(screenCenter, viewport.screenLocationFromPosition(center), "the kept center")
       assertNear(origin, viewport.screenLocationFromPosition(corner), "the kept pitched corner")
       assertNear(corner, viewport.positionFromScreenLocation(origin), "the kept pitched corner")
       val groundScale = assertNotNull(viewport.metersPerDpAtLatitude(center.latitude))
+      val centerScale = assertNotNull(viewport.metersPerDpAtCenter())
       assertTrue(
-        abs(groundScale - viewport.metersPerDpAtCenter) <= viewport.metersPerDpAtCenter * 1e-9,
-        "the kept ground scale should be ${viewport.metersPerDpAtCenter}, was $groundScale",
+        abs(groundScale - centerScale) <= centerScale * 1e-9,
+        "the kept ground scale should be $centerScale, was $groundScale",
       )
       assertEquals(null, viewport.copy().positionFromScreenLocation(screenCenter))
+      assertNull(viewport.copy().visibleBounds())
+      assertNull(viewport.copy().visibleRegion())
+      assertNull(viewport.copy().metersPerDpAtCenter())
+    }
+  }
+
+  @Test
+  fun retained_viewport_returns_null_geometry_after_map_release(): MapTestResult = runMapTest {
+    createMapFixture().use {
+      it.loadStyle(BaseStyle.Empty)
+      it.awaitMapReady()
+      it.state.moveCamera(Camera.toCameraUpdate())
+      it.pumpUntil("the camera to apply") { it.session.hasNativeCamera(Camera) }
+      val first = assertNotNull(it.state.viewport)
+      val next = Camera.copy(zoom = 7.0)
+      it.state.moveCamera(next.toCameraUpdate())
+      it.pumpUntil("the second camera to apply") { it.session.hasNativeCamera(next) }
+      it.state.close()
+      it.state.awaitClosed()
+      assertNull(first.visibleBounds())
+      assertNull(first.visibleRegion())
+      assertNull(first.metersPerDpAtCenter())
     }
   }
 
@@ -186,7 +216,7 @@ class MapVisibleAreaTest {
     fun MapSession.hasNativeCamera(camera: CameraPosition): Boolean {
       if (abs(getCameraPosition().zoom - camera.zoom) >= 0.01) return false
       if (abs(getCameraPosition().bearing - camera.bearing) >= 0.01) return false
-      val box = getViewport()?.visibleBounds ?: return false
+      val box = getViewport()?.visibleBounds() ?: return false
       val latSpan = box.northeast.latitude - box.southwest.latitude
       return latSpan > 0.01 && latSpan < 40.0
     }
@@ -196,7 +226,7 @@ class MapVisibleAreaTest {
     fun span(a: Position, b: Position) = abs(a.longitude - b.longitude)
 
     fun assertRegionInside(bounds: BoundingBox, session: MapSession, what: String) {
-      val region = assertNotNull(session.getViewport()?.visibleRegion)
+      val region = assertNotNull(session.getViewport()?.visibleRegion())
       for (corner in region.corners()) {
         assertTrue(
           corner.longitude in (bounds.west - 1e-4)..(bounds.east + 1e-4) &&

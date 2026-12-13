@@ -3,11 +3,11 @@ package org.maplibre.compose.map.internal.desktop.bridge
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import org.maplibre.compose.location.XdgPortalWindow
 import org.maplibre.compose.map.AngleD3D11PresentationHost
 import org.maplibre.compose.map.DesktopDirect3d12GpuContext
 import org.maplibre.compose.map.DesktopGpuContext
@@ -18,15 +18,20 @@ import org.maplibre.compose.map.DesktopOpenGlGpuContext
 import org.maplibre.compose.map.Direct3D12PresentationHost
 import org.maplibre.compose.map.MetalPresentationHost
 import org.maplibre.compose.map.OpenGlPresentationHost
+import org.maplibre.compose.map.XdgPortalWindow
 import org.maplibre.compose.map.checkOperatingSystem
 import org.maplibre.compose.map.internal.ComposeRenderBackend
 import org.maplibre.compose.map.internal.MapExtent
+import org.maplibre.compose.map.internal.MapFrame
 import org.maplibre.compose.map.internal.MapFrameAcquisition
+import org.maplibre.compose.map.internal.MapHostException
 import org.maplibre.compose.map.internal.MapHostResult
 import org.maplibre.compose.map.internal.MapRenderBackend
+import org.maplibre.compose.map.internal.MetalTextureTarget
 import org.maplibre.compose.map.internal.ProductionBridgeTestRenderDriver
 import org.maplibre.compose.map.internal.RenderBackendPair
 import org.maplibre.compose.map.internal.desktop.skiko.HostOperatingSystem
+import org.maplibre.nativeffi.NativePointer
 
 class DesktopMapPresentationHostBridgeLifecycleTest {
   @Test
@@ -210,6 +215,79 @@ class DesktopMapPresentationHostBridgeLifecycleTest {
     assertTrue(access.contextReads > 0)
     assertTrue(access.actions > 0)
     assertTrue(!access.hasGpuAccess)
+  }
+
+  @Test
+  fun complete_consumer_access_abandons_held_frames_when_context_lookup_throws() {
+    val access = GpuAccess()
+    val throwingHosts =
+      listOf(
+        MetalPresentationHost("metal", { throw MapHostException("wrong renderer") }, access::run),
+        Direct3D12PresentationHost(
+          "d3d12",
+          { throw MapHostException("wrong renderer") },
+          access::run,
+        ),
+        OpenGlPresentationHost(
+          "opengl",
+          { throw MapHostException("wrong renderer") },
+          access::run,
+        ),
+      )
+    for (windowHost in throwingHosts) {
+      for (backends in windowHost.bridges) {
+        val host = assertIs<MapHostResult.Created>(windowHost.create(backends)).host
+        val releaseResults = mutableListOf<Boolean>()
+        try {
+          val frame =
+            MapFrame(
+              MetalTextureTarget(
+                device = NativePointer.NULL_POINTER,
+                texture = NativePointer.NULL_POINTER,
+                extent = Extent,
+                generation = 1L,
+              ),
+            )
+          frame.releaseAfterReads = { completed -> releaseResults += completed }
+          host.completeProducerAccess(frame)
+          host.completeConsumerAccess()
+          assertEquals(listOf(false), releaseResults)
+        } finally {
+          host.close()
+        }
+        assertEquals(listOf(false), releaseResults)
+      }
+    }
+    assertFalse(access.hasGpuAccess)
+  }
+
+  @Test
+  fun linux_and_windows_presentation_hosts_supply_a_readback_fallback_and_metal_does_not() {
+    val access = GpuAccess()
+    val metal = MetalPresentationHost("metal", { null }, access::run)
+    for (backends in metal.bridges) {
+      val created = assertIs<MapHostResult.Created>(metal.create(backends))
+      created.host.use { assertEquals(null, created.createFallback) }
+    }
+
+    val fallbackHosts =
+      listOf(
+        Direct3D12PresentationHost("d3d12", { null }, access::run),
+        OpenGlPresentationHost("opengl", { null }, access::run),
+        AngleD3D11PresentationHost("angle", { null }, access::run),
+      )
+    for (windowHost in fallbackHosts) {
+      for (backends in windowHost.bridges) {
+        val created = assertIs<MapHostResult.Created>(windowHost.create(backends))
+        created.host.use {
+          val fallbackFactory = checkNotNull(created.createFallback) { "${windowHost.description}" }
+          fallbackFactory(IllegalStateException("deliberate")).use { fallback ->
+            assertIs<ReadbackMapHost>(fallback)
+            assertEquals(backends, fallback.backends)
+          }
+        }
+      }
+    }
   }
 
   private fun contextlessHosts(access: GpuAccess): List<DesktopMapPresentationHostImpl<*>> =

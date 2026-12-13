@@ -13,8 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.mapNotNull
 import org.maplibre.compose.camera.CameraPosition
+import org.maplibre.compose.camera.CameraUpdate
 import org.maplibre.compose.camera.Viewport
 import org.maplibre.compose.camera.internal.CameraInputAuthority
 import org.maplibre.compose.interaction.internal.CameraComponent
@@ -43,14 +44,17 @@ internal class MapAttachmentAuthority(
       onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
   private var closedState: Boolean by mutableStateOf(false)
-  private var cameraPositionState: CameraPosition by
+  private var detachedCameraPositionState: CameraPosition by
     mutableStateOf(cameraPosition, structuralEqualityPolicy())
 
   val cameraPosition: CameraPosition
-    get() = cameraPositionState
+    get() = current?.viewport?.cameraPosition ?: detachedCameraPositionState
 
   val isClosed: Boolean
     get() = closedState
+
+  val hasEventSubscribers: Boolean
+    get() = eventsFlow.subscriptionCount.value > 0
 
   val events: Flow<MapEvent> = eventsFlow.asSharedFlow()
 
@@ -60,34 +64,45 @@ internal class MapAttachmentAuthority(
   /** What callers waiting for an attachment or viewport observe. Updated after [current]. */
   private val presence = MutableStateFlow(Presence())
 
-  fun setCameraPosition(position: CameraPosition) {
+  fun moveCamera(update: CameraUpdate) {
     lifecycle.requireMain()
-    val guard = gestureAuthority.beginProgrammatic()
-    requireOpen()
-    if (!guard.isValid()) return
-    cameraPositionState = position
-    val attachment = current ?: return
-    attachment.session.setCameraPosition(position, guard)
+    // Before a viewport exists, no animation is running yet; cancel pending commands waiting on
+    // the viewport so they cannot start later and overwrite this move.
+    val revision =
+      gestureAuthority.beginImmediateProgrammatic(concurrent = current?.viewport != null) ?: return
+    val attachment = current
+    if (attachment == null) {
+      detachedCameraPositionState = update.applyTo(detachedCameraPositionState)
+      return
+    }
+    if (attachment.viewport == null) {
+      val position = update.applyTo(detachedCameraPositionState)
+      detachedCameraPositionState = position
+      // A synchronous snapshot write observer can issue a newer command or detach the map.
+      if (!gestureAuthority.isCurrentImmediate(revision) || current !== attachment) return
+      attachment.session.setCameraPosition(position)
+      return
+    }
+    attachment.session.moveCamera(update)
   }
 
   suspend fun awaitViewport(): Viewport {
     requireOpen()
     return presence
-      .first {
+      .mapNotNull {
         if (it.closed) throw CancellationException("The map closed while waiting for a viewport")
-        it.viewport != null
+        it.attachment?.viewport
       }
-      .viewport!!
+      .first()
   }
 
   /** Waits for the first viewport of [attachment], or fails once it is no longer current. */
-  suspend fun awaitViewport(attachment: MapAttachment): Viewport =
-    presence
-      .first {
-        if (it.attachment !== attachment) throw MapAttachmentChangedException()
-        it.viewport != null
-      }
-      .viewport!!
+  suspend fun awaitViewport(attachment: MapAttachment) {
+    presence.first {
+      if (it.attachment !== attachment) throw MapAttachmentChangedException()
+      it.hasViewport
+    }
+  }
 
   /** Waits for published style handles, or fails when this presentation ends. */
   internal suspend fun awaitStyle(attachment: MapAttachment) {
@@ -99,44 +114,25 @@ internal class MapAttachmentAuthority(
   }
 
   /**
-   * Publishes the viewport of [session], and the camera it was rendered with, and returns the
-   * presentation that holds them. A map with no readable viewport keeps the values it has, so a
-   * caller that reacts to a camera event still reaches its presentation.
+   * Publishes the applied camera once for each new snapshot, before its events reach collectors.
    */
-  internal fun synchronizeCamera(session: MapSession): MapAttachment? {
+  internal fun synchronizeCamera(session: MapSession) {
     lifecycle.requireMain()
-    if (!lifecycle.acceptsPresentation(session)) return null
-    val viewport = session.getViewport()
-    if (!lifecycle.acceptsPresentation(session)) return null
-    val current = current ?: return null
-    if (viewport != null) {
-      cameraPositionState = viewport.cameraPosition
-      if (current.viewport !== viewport) {
-        current.updateViewport(viewport)
-        styleAuthority.updateGroundScale(viewport.cameraPosition.center.latitude)
-      }
-    }
-    return current
+    val attachment = presentedAttachment(session) ?: return
+    val viewport = session.getViewport() ?: return
+    if (attachment.viewport === viewport) return
+    attachment.updateViewport(viewport)
+    styleAuthority.updateGroundScale(viewport.cameraPosition.center.latitude)
   }
 
-  /**
-   * Reacts to one engine event that the lifecycle already accepted, then publishes it to [events].
-   * Ignores a [session] that this state no longer accepts. Publication follows the reaction, so a
-   * collector reads the values that the event produced.
-   */
+  /** Only forward events from the current session or presentation. */
   internal fun onEvent(session: MapSession, event: MapEvent) {
     lifecycle.requireMain()
     val accepted =
       when (event) {
         is MapEvent.CameraMoveStarted,
         MapEvent.CameraMoved,
-        is MapEvent.CameraMoveEnded ->
-          synchronizeCamera(session)?.also {
-            it.setEngineMoving(
-              session.isCameraMoving(),
-              started = event is MapEvent.CameraMoveStarted,
-            )
-          } != null
+        is MapEvent.CameraMoveEnded,
         is MapEvent.FrameRendered -> lifecycle.acceptsPresentation(session)
         MapEvent.StyleLoaded,
         is MapEvent.StyleLoadFailed,
@@ -173,10 +169,10 @@ internal class MapAttachmentAuthority(
     presentedAttachment(session)?.setEngaged(engaged)
   }
 
-  /** Reads whether the engine behind [session] is changing the camera, outside a camera event. */
-  internal fun synchronizeCameraMotion(session: MapSession) {
+  /** Motion and its reason can change even when the camera is clamped. */
+  internal fun synchronizeCameraMotion(session: MapSession, started: Boolean = false) {
     lifecycle.requireMain()
-    presentedAttachment(session)?.setEngineMoving(session.isCameraMoving())
+    presentedAttachment(session)?.setEngineMoving(session.isCameraMoving(), started)
   }
 
   private fun presentedAttachment(session: MapSession): MapAttachment? =
@@ -203,7 +199,9 @@ internal class MapAttachmentAuthority(
     lifecycle.requireMain()
     styleAuthority.invalidateForClose()
     val outgoing = current
+    val retainedCamera = outgoing?.viewport?.cameraPosition
     Snapshot.withMutableSnapshot {
+      if (retainedCamera != null) detachedCameraPositionState = retainedCamera
       closedState = true
       current = null
       outgoing?.invalidate()
@@ -214,7 +212,9 @@ internal class MapAttachmentAuthority(
   internal fun clearPresentation() {
     lifecycle.requireMain()
     val outgoing = current
+    val retainedCamera = outgoing?.viewport?.cameraPosition
     Snapshot.withMutableSnapshot {
+      if (retainedCamera != null) detachedCameraPositionState = retainedCamera
       current = null
       outgoing?.invalidate()
     }
@@ -224,20 +224,8 @@ internal class MapAttachmentAuthority(
   internal fun configurePresentationSession(session: MapSession) {
     lifecycle.requireMain()
     if (!lifecycle.isPendingPublication(session)) return
-    session.setCameraPosition(cameraPositionState)
+    session.setCameraPosition(detachedCameraPositionState)
     styleAuthority.configurePendingSession(session)
-  }
-
-  internal fun seedPresentationViewport(token: MapPresentationToken, session: MapSession) {
-    lifecycle.requireMain()
-    val viewport = session.getViewport() ?: return
-    val current = current ?: return
-    if (current.token != token || current.session !== session || current.viewport != null) return
-    // The seeded camera can predate a command applied at attach; that command's own camera event
-    // then corrects it through synchronizeCamera.
-    cameraPositionState = viewport.cameraPosition
-    current.updateViewport(viewport)
-    styleAuthority.updateGroundScale(viewport.cameraPosition.center.latitude)
   }
 
   internal fun commitPresentation(
@@ -249,6 +237,8 @@ internal class MapAttachmentAuthority(
     val attachment = MapAttachment(this, token, session)
     current = attachment
     presence.value = Presence(attachment)
+    // The surface can acquire its first viewport before the presentation is published.
+    if (current === attachment) synchronizeCamera(session)
   }
 
   suspend fun awaitAttachment(): MapAttachment {
@@ -261,14 +251,14 @@ internal class MapAttachmentAuthority(
       .attachment!!
   }
 
-  internal fun viewportPublished(attachment: MapAttachment, viewport: Viewport?) {
+  internal fun viewportReady(attachment: MapAttachment) {
     lifecycle.requireMain()
-    presence.update { if (it.attachment === attachment) it.copy(viewport = viewport) else it }
+    if (current === attachment) presence.value = Presence(attachment, hasViewport = true)
   }
 
   private data class Presence(
     val attachment: MapAttachment? = null,
-    val viewport: Viewport? = null,
+    val hasViewport: Boolean = false,
     val closed: Boolean = false,
   )
 }

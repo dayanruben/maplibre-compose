@@ -97,7 +97,7 @@ kotlin {
       it { languageSettings { optIn("kotlin.js.ExperimentalWasmJsInterop") } }
     }
 
-    webTest.dependencies { implementation(npm("mocha", libs.versions.mocha.get())) }
+    webTest.dependencies { npm("mocha", libs.versions.mocha.get()) }
     wasmJsTest { resources.srcDir(rootProject.file("ci/wasm-test-resources")) }
 
     val jvmMain = getByName("jvmMain")
@@ -122,7 +122,6 @@ kotlin {
     }
 
     commonMain.dependencies {
-      api(project(":lib:location"))
       // Backend-independent MapLibre Native FFI binding; each platform supplies its runtime.
       api(libs.maplibre.nativeFfi)
       api(libs.jetbrains.compose.foundation)

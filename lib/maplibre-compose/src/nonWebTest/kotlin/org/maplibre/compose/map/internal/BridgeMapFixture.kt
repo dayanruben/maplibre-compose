@@ -166,7 +166,6 @@ private constructor(
     object : MapHostSession {
       override val isClosed = false
       override val backends: RenderBackendPair = driver.backends
-      override val frameDemands = driver.frameDemands
 
       override fun requestFrame() {
         frameRequested.store(true)
@@ -259,6 +258,9 @@ private constructor(
   val attachCount: Int
     get() = session.presentation.attachCount
 
+  val resizeCount: Int
+    get() = session.presentation.resizeCount
+
   /**
    * Visits the renderer once: renders if the session asked for a frame or the extent changed, and
    * otherwise returns [FrameResult.AwaitUpdate].
@@ -318,15 +320,22 @@ private constructor(
     }
   }
 
-  /** Renders a frame that captures its projection. */
+  /** Renders a fresh frame after this call and captures its projection. */
   suspend fun renderFrameProjection(): MapFrameProjection {
     // Automatic frames would draw the repaint first and leave the capturing frame nothing to draw.
     val wasPaused = renderingPaused
     renderingPaused = true
     try {
       session.onSurfaceChanged(extent)
+      val map = checkNotNull(session.mapForTest)
+      // Drain any frame already completed or in flight before this call so the captured projection
+      // reflects style and camera changes applied before renderFrameProjection() started.
+      map.requestRepaint()
+      awaitUntil("any in-flight frame to finish before capturing a projection") {
+        frame(captureProjection = false) is FrameResult.Rendered
+      }
       // A surface demand needs an update even when the last frame already shows this camera.
-      checkNotNull(session.mapForTest).requestRepaint()
+      map.requestRepaint()
       var projection: MapFrameProjection? = null
       awaitUntil("a rendered frame projection") {
         val result = frame(captureProjection = true)
@@ -518,15 +527,18 @@ private constructor(
     /**
      * Creates a fixture for the one native runtime packaged into this test process. Call it from a
      * `runMapTest` body, on [TestMapMain].
+     *
+     * @param createDriver creates the render driver to exercise instead of the platform default.
      */
     fun create(
       initialExtent: MapExtent = DefaultExtent,
       resourceConfig: MapResourceConfig = MapResourceConfig(),
       runtime: MapRuntime? = null,
       present: Boolean = true,
+      createDriver: () -> FfiTestRenderDriver = FfiTestPlatform::createRenderDriver,
     ): BridgeMapFixture {
       FfiTestPlatform.initialize()
-      val driver = FfiTestPlatform.createRenderDriver()
+      val driver = createDriver()
       val cacheFile =
         runtime?.engineRuntime?.options?.cacheFile ?: FfiTestPlatform.createCacheFile()
       return try {

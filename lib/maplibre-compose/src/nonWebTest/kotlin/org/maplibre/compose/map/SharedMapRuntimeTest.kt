@@ -123,7 +123,7 @@ class SharedMapRuntimeTest {
           )
           first.awaitUntil("capture and offline update during a gesture") {
             // The pan's gesture ends once a tick finds it idle.
-            first.session.tickGestures(first.session.gestureTime())
+            first.session.handleGesture(GestureInput.Tick, first.session.gestureTime())
             gestureCapture.isCompleted &&
               metadata.isCompleted &&
               first.state.cameraPosition.center != beforeGesture &&
@@ -136,7 +136,7 @@ class SharedMapRuntimeTest {
           first.state.awaitClosed()
           snapshot.close()
           snapshot.awaitClosed()
-          second.state.setCameraPosition(second.state.cameraPosition.copy(zoom = 7.0))
+          second.state.moveCamera(CameraUpdate(zoom = 7.0))
           second.awaitUntil("surviving map camera") { second.state.cameraPosition.zoom == 7.0 }
           assertEquals(7.0, second.session.readMap { it.camera().zoom })
           runtime.offlineStorage.delete(pack)

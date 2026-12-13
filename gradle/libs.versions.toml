@@ -3,9 +3,10 @@
 # Compile against API 37.2; targetSdk retains Android 16 behavior.
 android-compileSdk = "37"
 android-compileSdkMinor = "2"
-# The Build-Tools release the current AGP consumes. Read by
-# .mise/bin/sync-android-packages, not by Gradle.
+# The Build-Tools and NDK releases the build consumes. Read by
+# .mise/bin/sync-android-packages, not only by Gradle.
 android-buildTools = "36.0.0"
+android-ndk = "29.0.14206865"
 android-minSdk = "24"
 # Wear Compose requires API 25.
 android-wearMinSdk = "25"
@@ -43,11 +44,11 @@ lwjgl = "3.4.2"
 materialKolor = "5.0.1"
 maplibre-android = "13.7.1"
 maplibre-ios = "6.31.0"
-maplibre-nativeFfi = "0.202612.2"
+maplibre-nativeFfi = "0.202612.3"
 # The style-spec commit pinned by the mln-rs revision inside maplibre-native-ffi
 # (tools/style-codegen/v8.json). Gradle fetches v8.json from GitHub at this revision
 # to generate enums, layer builders, and root-object builders.
-maplibre-styleSpec = "979879f16c894270eb26bf913ab5711914dc28a1"
+maplibre-styleSpec = "0e4375c2258c2ce8d8de556bb098f161ac7ec997"
 mobilityData = "0.7.2"
 playServices-location = "21.4.0"
 spatialk = "0.8.0"

@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
@@ -53,7 +54,6 @@ import org.maplibre.compose.style.internal.systemAnimatorDurationScale
 import org.maplibre.spatialk.geojson.BoundingBox
 import org.maplibre.spatialk.geojson.Feature
 import org.maplibre.spatialk.geojson.Geometry
-import org.maplibre.spatialk.geojson.MultiPoint
 import org.maplibre.spatialk.geojson.Position
 
 /** Connects a [MapState] to one map surface for the lifetime of one render lease. */
@@ -65,7 +65,7 @@ internal constructor(
 ) {
   @Volatile private var live = true
   private var validState: Boolean by mutableStateOf(true)
-  private var viewportState: Viewport? by mutableStateOf(null)
+  private var viewportState: Viewport? by mutableStateOf(null, referentialEqualityPolicy())
   private var gestureActiveState: Boolean by mutableStateOf(false)
   private var engineMovingState: Boolean by mutableStateOf(false)
   private var moveReasonState: CameraMoveReason by mutableStateOf(CameraMoveReason.None)
@@ -107,6 +107,16 @@ internal constructor(
     fitPadding: DpPadding,
   ): CameraPosition? = afterViewport {
     session.cameraForGeometry(geometry, bearing, pitch, cameraPadding, fitPadding)
+  }
+
+  suspend fun cameraForCoordinates(
+    coordinates: Collection<Position>,
+    bearing: Double,
+    pitch: Double,
+    cameraPadding: DpPadding?,
+    fitPadding: DpPadding,
+  ): CameraPosition? = afterViewport {
+    session.cameraForCoordinates(coordinates, bearing, pitch, cameraPadding, fitPadding)
   }
 
   suspend fun fitCameraToBounds(
@@ -159,9 +169,10 @@ internal constructor(
     )
   }
 
-  fun overlayScreenLocationFromPosition(position: Position): DpOffset? = withViewport {
-    it.overlayScreenLocationFromPosition(position)
-  }
+  fun overlayScreenLocations(
+    positions: List<Position>,
+    checkOcclusion: BooleanArray? = null,
+  ): List<DpOffset?>? = withViewport { it.overlayScreenLocations(positions, checkOcclusion) }
 
   suspend fun queryRenderedFeatures(
     offset: DpOffset,
@@ -186,9 +197,10 @@ internal constructor(
     session.queryRenderedFeaturesByLayer(offset, queries)
   }
 
-  internal fun updateViewport(value: Viewport?) {
+  internal fun updateViewport(value: Viewport) {
+    val first = viewportState == null
     viewportState = value
-    owner.viewportPublished(this, value)
+    if (first) owner.viewportReady(this)
   }
 
   /**
@@ -282,8 +294,8 @@ internal constructor(
 
   /**
    * The current camera: the one in [viewport], which the map draws in its next frame. Before the
-   * map has a viewport, and after [setCameraPosition] until the map applies it, this is the
-   * requested camera. Padding excludes the presentation's viewport insets.
+   * map has a viewport, or while detached, this is the requested or last applied camera. Padding
+   * excludes the presentation's viewport insets.
    */
   public val cameraPosition: CameraPosition
     get() = attachmentAuthority.cameraPosition
@@ -381,10 +393,23 @@ internal constructor(
   public suspend fun awaitClosed(): Unit = lifecycle.awaitClosed()
 
   /**
-   * Sets the durable camera position and applies it to the current surface when one is attached.
+   * Applies [update] to the camera immediately without animation. Use
+   * [CameraPosition.toCameraUpdate] to replace every property at once.
+   *
+   * Omitted properties keep their current value and any running animation that the engine keeps
+   * independent of the updated properties. Specified properties supersede running animations on
+   * those properties, as well as coupled transitions such as flight paths, anchored animations, and
+   * globe zoom animations affected by a center jump. Active input and pending bounds fits are
+   * cancelled.
+   *
+   * While a surface with a viewport is attached, [cameraPosition] updates when the engine applies
+   * the move. Before a viewport exists or while detached, this merges the specified properties into
+   * the retained [cameraPosition] immediately for the next presentation and cancels camera commands
+   * waiting for a viewport.
+   *
+   * @see animateCamera
    */
-  public fun setCameraPosition(position: CameraPosition): Unit =
-    attachmentAuthority.setCameraPosition(position)
+  public fun moveCamera(update: CameraUpdate): Unit = attachmentAuthority.moveCamera(update)
 
   /**
    * Stops camera movement at the position reached when the backend processes this command.
@@ -466,7 +491,9 @@ internal constructor(
     fit: CameraFit = CameraFit(),
   ): CameraPosition? {
     require(coordinates.isNotEmpty()) { "The coordinates are empty" }
-    return cameraForGeometry(MultiPoint(coordinates.toList()), fit)
+    return attachmentAuthority
+      .awaitAttachment()
+      .cameraForCoordinates(coordinates, fit.bearing, fit.pitch, fit.cameraPadding, fit.fitPadding)
   }
 
   /**
@@ -503,7 +530,7 @@ internal constructor(
    *
    * Returns when this command finishes or all its properties have been superseded. Other commands
    * may still be moving. Cancelling the coroutine stops waiting, but an already-started animation
-   * continues. Use [stopCameraMovement] to stop all motion. Accepted input, full camera assignment,
+   * continues. Use [stopCameraMovement] to stop all motion. Accepted input, [stopCameraMovement],
    * or attachment loss cancels the call.
    *
    * Android's animator duration scale multiplies the duration; zero applies the update immediately.
@@ -571,9 +598,9 @@ internal constructor(
   }
 
   /**
-   * Waits for a viewport, then moves the camera to fit [boundingBox] with [animation]. A newer
-   * full-camera assignment or accepted input cancels this call. Further partial updates follow
-   * [animateCamera]'s replacement and coroutine-cancellation behavior. Detaching cancels the call.
+   * Waits for a viewport, then moves the camera to fit [boundingBox] with [animation]. Accepted
+   * input, [stopCameraMovement], or detaching cancels this call. Further updates follow
+   * [animateCamera]'s replacement and coroutine-cancellation behavior.
    *
    * On Android, the system animator duration scale multiplies the duration of [animation]. A scale
    * of zero jumps to fit [boundingBox].
@@ -642,10 +669,27 @@ internal constructor(
     recognizedInput?.click(offset)
   }
 
-  internal fun overlayScreenLocationFromPosition(position: Position): DpOffset? {
-    val attachment =
-      currentMapAttachment ?: return viewportForTest?.screenLocationFromPosition(position)
-    return attachment.overlayScreenLocationFromPosition(position)
+  internal fun overlayScreenLocations(
+    positions: List<Position>,
+    checkOcclusion: BooleanArray? = null,
+  ): List<DpOffset?>? {
+    val attachment = currentMapAttachment
+    if (attachment == null) {
+      val testViewport = viewportForTest ?: return null
+      return List(positions.size) { index ->
+        val position = positions[index]
+        if (
+          checkOcclusion != null &&
+            checkOcclusion[index] &&
+            testViewport.isPositionOccluded(position)
+        ) {
+          null
+        } else {
+          testViewport.screenLocationFromPosition(position)
+        }
+      }
+    }
+    return attachment.overlayScreenLocations(positions, checkOcclusion)
   }
 
   /**

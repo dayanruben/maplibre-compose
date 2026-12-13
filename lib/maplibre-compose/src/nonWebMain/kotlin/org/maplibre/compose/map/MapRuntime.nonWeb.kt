@@ -9,7 +9,6 @@ import kotlinx.io.files.Path
 import org.maplibre.compose.ExperimentalMaplibreComposeApi
 import org.maplibre.compose.map.internal.EngineRuntimeOptions
 import org.maplibre.compose.network.MapRequestInterceptor
-import org.maplibre.compose.network.MapRequestRules
 import org.maplibre.compose.network.MapResourceProvider
 
 @Immutable
@@ -29,8 +28,8 @@ internal constructor(
    */
   public val maximumCacheSizeBytes: Long?,
   /**
-   * The `User-Agent` header of the runtime's HTTP requests, unless a [MapRequestRules] header rule
-   * sets its own. Null names the application, its version, and the platform, such as
+   * The `User-Agent` header of the runtime's HTTP requests, unless a [MapRequestInterceptor] sets
+   * its own. Null names the application, its version, and the platform, such as
    * `com.example.app/1.2 (12) MapLibreCompose Android/14 (arm64-v8a)` on Android and
    * `com.example.app/1.2 MapLibreCompose iOS/18.6` on iOS. Some tile servers require one that names
    * the application.
@@ -42,6 +41,7 @@ internal constructor(
   public actual val requestInterceptor: MapRequestInterceptor?,
   public actual val resourceProvider: MapResourceProvider?,
   public actual val mainDispatcher: CoroutineDispatcher,
+  public actual val plugins: List<MapPlugin>,
 ) {
   init {
     userAgent?.let(::requireValidUserAgent)
@@ -61,6 +61,7 @@ internal constructor(
     builder.requestInterceptor,
     builder.resourceProvider,
     builder.mainDispatcher,
+    builder.plugins.toList(),
   )
 
   @MapOptionsDsl
@@ -78,6 +79,7 @@ internal constructor(
     public actual var requestInterceptor: MapRequestInterceptor? = from.requestInterceptor
     public actual var resourceProvider: MapResourceProvider? = from.resourceProvider
     public actual var mainDispatcher: CoroutineDispatcher = from.mainDispatcher
+    public actual var plugins: List<MapPlugin> = from.plugins
   }
 
   public actual companion object {
@@ -89,6 +91,7 @@ internal constructor(
         requestInterceptor = null,
         resourceProvider = null,
         mainDispatcher = Dispatchers.Main,
+        plugins = emptyList(),
       )
   }
 }
@@ -142,6 +145,7 @@ internal fun MapRuntimeOptions.toEngineRuntimeOptions(): EngineRuntimeOptions =
       )
         platformMainDispatcher()
       else mainDispatcher,
+    plugins = plugins,
   )
 
 public actual fun createMapRuntime(

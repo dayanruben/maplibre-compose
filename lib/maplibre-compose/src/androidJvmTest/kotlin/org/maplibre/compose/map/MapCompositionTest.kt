@@ -36,7 +36,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.moveBy
@@ -68,6 +70,7 @@ import org.maplibre.compose.MaplibreComposable
 import org.maplibre.compose.camera.CameraConstraints
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.expression.dsl.const
+import org.maplibre.compose.expression.value.ProjectionType
 import org.maplibre.compose.interaction.ClickResult
 import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.layer.BackgroundLayer
@@ -85,7 +88,9 @@ import org.maplibre.compose.overlay.MapOverlay
 import org.maplibre.compose.overlay.include
 import org.maplibre.compose.source.RasterTileSource
 import org.maplibre.compose.style.BaseStyle
+import org.maplibre.compose.style.Projection
 import org.maplibre.compose.style.StyleLoadState
+import org.maplibre.compose.style.StyleOptions
 import org.maplibre.compose.testing.RecordingList
 import org.maplibre.spatialk.geojson.Position
 
@@ -374,12 +379,12 @@ class MapCompositionTest {
       val originalMap = originalSession.mapForTest
       runOnUiThread { scale = 2f }
       waitUntil(timeoutMillis = RenderTimeoutMillis) {
-        state.currentMapAttachment?.session != null &&
-          state.currentMapAttachment !== originalPresentation &&
-          originalSession.mapForTest !== originalMap &&
+        originalSession.scaleFactor == 2.0 &&
           state.style.loadState == StyleLoadState.Ready &&
           onAllNodesWithTag(MapLoadPlaceholderTag).fetchSemanticsNodes().isEmpty()
       }
+      assertSame(originalPresentation, state.currentMapAttachment)
+      assertSame(originalMap, originalSession.mapForTest)
       assertSame(originalOverlay, overlayIdentity)
       assertEquals(0, disposed.load())
     }
@@ -455,7 +460,7 @@ class MapCompositionTest {
         minZoom = 2.0
         maxZoom = 18.0
         minPitch = 3.0
-        maxPitch = 45.0
+        maxPitch = org.maplibre.compose.camera.PitchLimit.Fixed(45.0)
       }
 
       constraints = updated
@@ -664,13 +669,15 @@ class MapCompositionTest {
 
         runOnUiThread { scale = 2f }
         waitUntil(timeoutMillis = RenderTimeoutMillis) {
-          firstReveals.size == 2 && session.mapForTest !== originalMap && canPresent.load()
+          session.scaleFactor == 2.0 && canPresent.load()
         }
+        assertSame(originalMap, session.mapForTest)
+        assertEquals(1, firstReveals.size)
         runOnUiThread { generation++ }
         waitUntil(timeoutMillis = RenderTimeoutMillis) {
-          firstReveals.size == 3 && canPresent.load()
+          firstReveals.size == 2 && canPresent.load()
         }
-        assertEquals(listOf(false, false, false), firstReveals.toList())
+        assertEquals(listOf(false, false), firstReveals.toList())
         assertSame(session, requireNotNull(state.currentMapAttachment).session)
       }
     }
@@ -705,7 +712,7 @@ class MapCompositionTest {
         state.style.asMutable!!.baseStyle = RetainedStyle
         assertEquals(StyleLoadState.Loading, state.style.loadState)
         // A camera set while detached is kept, then applied to the next presentation.
-        state.setCameraPosition(moved)
+        state.moveCamera(moved.toCameraUpdate())
         assertNull(state.viewport)
       }
       assertCameraEquals(moved, state.cameraPosition)
@@ -794,7 +801,7 @@ class MapCompositionTest {
   }
 
   @Test
-  fun an_incompatible_presentation_scale_replaces_the_native_map_and_replays_logical_state() =
+  fun a_presentation_scale_change_preserves_the_native_map_and_logical_state() =
     runFfiComposeUiTest {
       withTestRuntime(runtimeOptions) { runtime ->
         val camera =
@@ -831,7 +838,7 @@ class MapCompositionTest {
         assertTrue(!firstPresentation.isValid)
         assertNotSame(firstPresentation, state.currentMapAttachment)
         assertSame(session, replacementMap)
-        assertNotSame(firstMap, replacementMap.mapForTest)
+        assertSame(firstMap, replacementMap.mapForTest)
         assertCameraEquals(camera, state.cameraPosition)
         assertTrue("replacement-style" in replacementMap.currentStyleLayerIds())
         assertSame(runtime, state.runtime)
@@ -1080,6 +1087,86 @@ class MapCompositionTest {
       )
     }
   }
+
+  @Test
+  fun initial_attachment_at_low_zoom_preserves_pitch_and_bearing_under_fixed_constraints() =
+    runFfiComposeUiTest {
+      lateinit var state: MapState
+      setFfiTestMapContent(runtimeOptions) {
+        state =
+          rememberMapState(
+            baseStyle = BaseStyle.Empty,
+            initialCameraPosition = CameraPosition(zoom = 3.0, pitch = 30.0, bearing = 45.0),
+          )
+        MaplibreMap(
+          state = state,
+          modifier = Modifier.size(128.dp),
+          cameraConstraints = CameraConstraints.Fixed,
+        )
+      }
+      waitUntil(timeoutMillis = RenderTimeoutMillis) {
+        state.currentMapAttachment != null &&
+          state.style.loadState == StyleLoadState.Ready &&
+          state.viewport != null
+      }
+      val actual = state.cameraPosition
+      assertEquals(3.0, actual.zoom, 1e-3)
+      assertEquals(30.0, actual.pitch, 1e-3)
+      assertEquals(45.0, actual.bearing, 1e-3)
+    }
+
+  @Test
+  fun globe_overlay_places_visible_markers_and_hides_far_side_placed_at_children() =
+    runFfiComposeUiTest {
+      lateinit var state: MapState
+      val near = Position(0.0, 0.0)
+      val east = Position(20.0, 0.0)
+      val far = Position(180.0, 0.0)
+      setFfiTestMapContent(runtimeOptions) {
+        CompositionLocalProvider(LocalDensity provides Density(1f)) {
+          state =
+            rememberMapState(
+              baseStyle = BaseStyle.Empty,
+              styleOptions =
+                StyleOptions { projection = Projection(ProjectionType.VerticalPerspective) },
+              initialCameraPosition = CameraPosition(center = near, zoom = 1.0),
+            )
+          MaplibreMap(
+            state = state,
+            modifier = Modifier.size(256.dp),
+            cameraConstraints = CameraConstraints.Fixed,
+          ) {
+            include(
+              MapOverlay {
+                Box(Modifier.placedAt(near, Alignment.Center).size(8.dp).testTag("globe-near"))
+                Box(Modifier.placedAt(east, Alignment.Center).size(8.dp).testTag("globe-east"))
+                Box(Modifier.placedAt(far, Alignment.Center).size(8.dp).testTag("globe-far"))
+                Box(Modifier.size(8.dp).align(Alignment.TopStart).testTag("globe-aligned"))
+              },
+            )
+          }
+        }
+      }
+      waitUntil(timeoutMillis = RenderTimeoutMillis) {
+        val viewport = state.viewport
+        viewport != null &&
+          viewport.isPositionOccluded(far) &&
+          state.currentMapAttachment
+            ?.session
+            ?.overlayScreenLocations(listOf(far), booleanArrayOf(true)) == listOf(null)
+      }
+      waitForIdle()
+      onNodeWithTag("globe-near").assertIsDisplayed()
+      onNodeWithTag("globe-east").assertIsDisplayed()
+      onNodeWithTag("globe-far").assertIsNotDisplayed()
+      onNodeWithTag("globe-aligned").assertIsDisplayed()
+      val nearBounds = onNodeWithTag("globe-near").getUnclippedBoundsInRoot()
+      val eastBounds = onNodeWithTag("globe-east").getUnclippedBoundsInRoot()
+      assertTrue(
+        eastBounds.left > nearBounds.left,
+        "east marker ($eastBounds) should sit right of center marker ($nearBounds)",
+      )
+    }
 
   /** Composes [content], then runs [body] after the first frame, failing on any reported error. */
   private fun runBridgeMapTest(

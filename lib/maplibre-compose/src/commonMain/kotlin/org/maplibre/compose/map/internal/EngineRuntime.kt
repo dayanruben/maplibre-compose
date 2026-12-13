@@ -37,8 +37,8 @@ import org.maplibre.nativeffi.RuntimeHandle
 
 /**
  * One native runtime whose events and map callbacks run on main, together with its resource
- * provider and network monitor. Provider-owned request handles remain valid until the provider
- * releases them, even if a slow read outlasts the runtime.
+ * provider. Provider-owned request handles remain valid until the provider releases them, even if a
+ * slow read outlasts the runtime.
  */
 internal class EngineRuntime(
   options: EngineRuntimeOptions,
@@ -68,7 +68,9 @@ internal class EngineRuntime(
   val acceptedWorkScope: CoroutineScope = CoroutineScope(acceptedWork + mainDispatcher)
   private val lock = reentrantLock()
   private val maps = mutableMapOf<ULong, MapChild>()
+  @Volatile private var singleMap: SingleMap? = null
   private var closed = false
+  private var openingCancelled = false
   private val opened = CompletableDeferred<Opened>()
   private var opening: Job? = null
 
@@ -118,15 +120,18 @@ internal class EngineRuntime(
 
   /** Opens the native runtime off the calling thread and delivers its events on main. */
   fun start() {
-    opening =
+    val job =
       scope.launch(EngineBackgroundDispatcher) {
         val native =
           try {
             open()
           } catch (error: Throwable) {
-            withContext(mainDispatcher) {
-              fail(error)
+            if (error is CancellationException && lock.withLock { closed || openingCancelled }) {
+              return@launch
+            }
+            withContext(NonCancellable + mainDispatcher) {
               opened.completeExceptionally(error)
+              fail(error)
             }
             return@launch
           }
@@ -137,6 +142,13 @@ internal class EngineRuntime(
           }
         }
       }
+    val cancelNow = lock.withLock {
+      opening = job
+      closed || openingCancelled
+    }
+    if (cancelNow) {
+      job.cancel(CancellationException("The map runtime closed before it opened"))
+    }
   }
 
   /**
@@ -144,28 +156,26 @@ internal class EngineRuntime(
    * it got as far as.
    */
   private suspend fun open(): Opened {
-    val runtime = createEngineRuntimeHandle(options.cacheFile, options.userAgent)
-    val networkMonitor =
+    val runtime = createEngineRuntimeHandle(options.cacheFile, options.userAgent, options.plugins)
+    val provider =
       try {
         runtime
           .setEventHandler(
-            RuntimeEventHandler { batch -> postToMain { batch.forEach(::dispatch) } },
+            RuntimeEventHandler { batch ->
+              postToMain {
+                for (i in batch.indices) dispatch(batch[i])
+              }
+            },
           )
           .await()
-        acquireNetworkMonitor()
-      } catch (error: Throwable) {
-        runCatching { runtime.release().await() }.exceptionOrNull()?.let(error::addSuppressed)
-        throw error
-      }
-    val provider =
-      try {
         options.resourceProviderFactory(resourceConfig)
       } catch (error: Throwable) {
-        runCatching { runtime.release().await() }.exceptionOrNull()?.let(error::addSuppressed)
-        runCatching { networkMonitor.close() }.exceptionOrNull()?.let(error::addSuppressed)
+        withContext(NonCancellable) {
+          runCatching { runtime.release().await() }.exceptionOrNull()?.let(error::addSuppressed)
+        }
         throw error
       }
-    val native = Opened(runtime, provider, networkMonitor)
+    val native = Opened(runtime, provider)
     return try {
       // Installed with the runtime rather than with the map. Runtime work runs in submission
       // order, so nothing can request a resource before the provider that serves it exists.
@@ -186,18 +196,38 @@ internal class EngineRuntime(
   fun register(map: MapHandle, child: MapChild): Boolean = lock.withLock {
     if (closed) return@withLock false
     maps[map.id] = child
+    updateSingleMap()
     true
   }
 
   fun unregister(map: MapHandle) {
     val source = map.id
-    lock.withLock { maps.remove(source) }
+    lock.withLock {
+      maps.remove(source)
+      updateSingleMap()
+    }
+  }
+
+  private fun updateSingleMap() {
+    singleMap =
+      if (maps.size == 1) {
+        val entry = maps.entries.single()
+        SingleMap(entry.key, entry.value)
+      } else {
+        null
+      }
+  }
+
+  private fun lookupMap(source: ULong): MapChild? {
+    val single = singleMap
+    if (single != null) return if (single.source == source) single.child else null
+    return lock.withLock { maps[source] }
   }
 
   private fun dispatch(event: RuntimeEvent) {
     try {
       if (event.sourceType == RuntimeEventSourceType.MAP) {
-        lock.withLock { maps[event.source] }?.onEvent(event)
+        lookupMap(event.source)?.onEvent(event)
       } else {
         onRuntimeEvent(event)
       }
@@ -207,16 +237,32 @@ internal class EngineRuntime(
     }
   }
 
+  private class SingleMap(val source: ULong, val child: MapChild)
+
   private fun fail(error: Throwable) {
     failure = error
     MapLog.e(error) { "The MapLibre runtime failed" }
     val _ = runCatching { onFailure(error) }
   }
 
+  /**
+   * Cancels startup if the runtime has not opened yet, without shutting down event delivery for
+   * children that are still closing.
+   */
+  fun cancelOpening() {
+    val openingJob = lock.withLock {
+      openingCancelled = true
+      opening
+    }
+    val reason = CancellationException("The map runtime closed before it opened")
+    opened.cancel(reason)
+    openingJob?.cancel(reason)
+  }
+
   /** Refuses new maps. Returns at once; see [awaitClosed]. */
   fun close() {
     lock.withLock { closed = true }
-    opened.cancel(CancellationException("The map runtime closed before it opened"))
+    cancelOpening()
   }
 
   /** Releases the runtime after its maps. Throws what cleanup reported. */
@@ -237,11 +283,10 @@ internal class EngineRuntime(
       failures.throwCleanupFailures()
     }
 
-  /** The opened native runtime with the resource provider and network monitor that it uses. */
+  /** The opened native runtime with the resource provider that it uses. */
   private class Opened(
     val runtime: RuntimeHandle,
     private val provider: EngineResourceProvider,
-    private val networkMonitor: AutoCloseable,
   ) {
     /**
      * Stops the provider accepting reads, then releases the runtime and waits for its native
@@ -250,12 +295,8 @@ internal class EngineRuntime(
      */
     suspend fun close() =
       withContext(NonCancellable) {
-        try {
-          provider.close()
-          runtime.release().await()
-        } finally {
-          networkMonitor.close()
-        }
+        provider.close()
+        runtime.release().await()
       }
   }
 }

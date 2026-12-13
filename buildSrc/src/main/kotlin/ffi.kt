@@ -40,6 +40,10 @@ enum class DesktopHostPlatform(
   val runtimeArtifactId: String
     get() = "maplibre-compose-runtime-$artifactSuffix"
 
+  /** Our location runtime artifact for this OS, e.g. `location-runtime-linux`. */
+  val locationRuntimeArtifactId: String
+    get() = "location-runtime-$os"
+
   /** Full dependency notation for the FFI's native runtime on this platform. */
   fun runtimeDependency(version: String): String =
     "org.maplibre.nativeffi:maplibre-native-ffi-runtime-jvm:$version:$nativesClassifier"
@@ -51,10 +55,10 @@ enum class DesktopHostPlatform(
   fun runtimeDependencies(ffiVersion: String, lwjglVersion: String): List<String> = buildList {
     add(runtimeDependency(ffiVersion))
     add("org.lwjgl:lwjgl:$lwjglVersion:$lwjglNativesClassifier")
-    // Compose presents through OpenGL on Linux, and Windows bridges the OpenGL backend into
-    // Direct3D 12 or ANGLE through desktop OpenGL.
-    if (os == "linux" || (os == "windows" && RenderBackend.OPENGL in supportedBackends))
+    // Compose presents through desktop OpenGL on Linux, and Windows OpenGL maps use WGL via LWJGL.
+    if (os == "linux" || os == "windows") {
       add("org.lwjgl:lwjgl-opengl:$lwjglVersion:$lwjglNativesClassifier")
+    }
   }
 
   companion object {

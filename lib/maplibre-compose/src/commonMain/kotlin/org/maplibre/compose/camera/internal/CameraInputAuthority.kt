@@ -45,8 +45,8 @@ internal inline fun runCameraCommand(
 /** Camera admission, takeover, execution, and completion are confined to main. */
 internal class CameraInputAuthority(private val owner: MapState) {
   private var commandRevision = 0L
+  private var immediateRevision = 0L
   private var cameraGeneration = 0L
-  private var inputGeneration = 0L
   private var active: Token? = null
   private val programmaticJobs = mutableSetOf<Job>()
   private var options = GestureOptions.Standard
@@ -58,7 +58,6 @@ internal class CameraInputAuthority(private val owner: MapState) {
     val changed = options != value
     options = value
     if (changed) {
-      inputGeneration++
       revokeActive()?.cancelWork()
     }
   }
@@ -68,9 +67,6 @@ internal class CameraInputAuthority(private val owner: MapState) {
     owner.lifecycle.requireMain()
     callbacks = value
   }
-
-  val generation: Long
-    get() = inputGeneration
 
   /** The gesture options of the presentation. */
   val gestureOptions: GestureOptions
@@ -90,10 +86,7 @@ internal class CameraInputAuthority(private val owner: MapState) {
       callbacks.onStart[component]?.invoke()
   }
 
-  fun acquire(
-    session: MapSession,
-    expectedInputGeneration: Long? = null,
-  ): CameraInputToken {
+  fun acquire(session: MapSession): CameraInputToken {
     owner.lifecycle.requireMain()
     val attachment = owner.currentMapAttachment
     val target = attachment?.session
@@ -102,23 +95,47 @@ internal class CameraInputAuthority(private val owner: MapState) {
         owner.attachmentAuthority.isCurrent(attachment) &&
         attachment.viewport != null &&
         target?.isGestureReady == true &&
-        session === attachment.session &&
-        (expectedInputGeneration == null || expectedInputGeneration == inputGeneration)
+        session === attachment.session
     val token = Token(attachment, target, ready)
     if (!ready) return token
     val previous = revokeActive()
-    val previousJobs = programmaticJobs.toList()
-    programmaticJobs.clear()
+    val previousJobs = if (programmaticJobs.isEmpty()) emptyList() else programmaticJobs.toList()
+    if (previousJobs.isNotEmpty()) programmaticJobs.clear()
     cameraGeneration++
-    inputGeneration++
+    immediateRevision++
     active = token
     previousJobs.forEach { it.cancel(CancellationException("A newer input owns the camera")) }
     previous?.cancelWork()
     return token
   }
 
-  /** Even input with no camera response invalidates an older click's camera fallthrough. */
-  fun observeInput(): Long = ++inputGeneration
+  /**
+   * Claims camera ownership for a synchronous programmatic command, returning the claimed immediate
+   * revision or null if a cancelled gesture or job superseded it during revocation. When
+   * [concurrent] is true, running programmatic animations remain active so only the updated fields
+   * are superseded in the engine.
+   */
+  fun beginImmediateProgrammatic(concurrent: Boolean = false): Long? {
+    owner.lifecycle.requireMain()
+    check(!owner.lifecycle.isClosed) { "The map state is closed" }
+    val previous = revokeActive()
+    commandRevision++
+    val revision = ++immediateRevision
+    if (!concurrent) {
+      cameraGeneration++
+      if (programmaticJobs.isNotEmpty()) {
+        val previousJobs = programmaticJobs.toList()
+        programmaticJobs.clear()
+        previousJobs.forEach { it.cancel(CancellationException("A newer command owns the camera")) }
+      }
+    }
+    previous?.cancelWork()
+    return if (isCurrentImmediate(revision)) revision else null
+  }
+
+  /** Whether [revision] still owns the immediate command sequence on an open state. */
+  fun isCurrentImmediate(revision: Long): Boolean =
+    !owner.lifecycle.isClosed && immediateRevision == revision
 
   fun beginProgrammatic(
     job: Job? = null,
@@ -127,16 +144,17 @@ internal class CameraInputAuthority(private val owner: MapState) {
   ): CameraCommandGuard {
     owner.lifecycle.requireMain()
     job?.ensureActive()
-    check(!owner.isClosed) { "The map state is closed" }
+    check(!owner.lifecycle.isClosed) { "The map state is closed" }
     val previous = revokeActive()
     val revision = ++commandRevision
-    val previousJobs = if (concurrent) emptyList() else programmaticJobs.toList()
+    val previousJobs =
+      if (concurrent || programmaticJobs.isEmpty()) emptyList() else programmaticJobs.toList()
     if (!concurrent) {
-      programmaticJobs.clear()
+      if (previousJobs.isNotEmpty()) programmaticJobs.clear()
       cameraGeneration++
+      immediateRevision++
     }
     job?.let(programmaticJobs::add)
-    inputGeneration++
     val generation = cameraGeneration
     previousJobs.forEach { it.cancel(CancellationException("A newer command owns the camera")) }
     job?.invokeOnCompletion {
@@ -144,7 +162,7 @@ internal class CameraInputAuthority(private val owner: MapState) {
     }
     previous?.cancelWork()
     return CameraCommandGuard {
-      !owner.isClosed &&
+      !owner.lifecycle.isClosed &&
         cameraGeneration == generation &&
         job?.isCancelled != true &&
         (!supersededByAnyCommand || commandRevision == revision)
@@ -154,15 +172,17 @@ internal class CameraInputAuthority(private val owner: MapState) {
   /** Revokes input when its presentation ends. */
   fun detach(attachment: MapAttachment) {
     owner.lifecycle.requireMain()
-    inputGeneration++
     val token = active?.takeIf { it.attachment === attachment }
     token?.revoke()
     cameraGeneration++
-    val jobs = programmaticJobs.toList()
-    programmaticJobs.clear()
-    owner.runtime.physicalScope.launch {
-      jobs.forEach { it.cancel(MapAttachmentChangedException()) }
-      token?.cancelWork()
+    immediateRevision++
+    val jobs = if (programmaticJobs.isEmpty()) emptyList() else programmaticJobs.toList()
+    if (jobs.isNotEmpty()) programmaticJobs.clear()
+    if (jobs.isNotEmpty() || token != null) {
+      owner.runtime.physicalScope.launch {
+        jobs.forEach { it.cancel(MapAttachmentChangedException()) }
+        token?.cancelWork()
+      }
     }
   }
 

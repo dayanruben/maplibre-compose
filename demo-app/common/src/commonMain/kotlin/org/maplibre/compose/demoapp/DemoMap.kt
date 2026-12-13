@@ -101,6 +101,7 @@ import org.maplibre.spatialk.geojson.Position
 val DemoBoundsPadding = DpPadding(left = 48.dp, top = 48.dp, right = 48.dp, bottom = 48.dp)
 
 internal suspend fun MapState.flyTo(destination: DemoDestination, animation: CameraAnimation) {
+  if (isClosed) return
   when (destination) {
     is DemoDestination.ExactCamera ->
       animateCamera(update = destination.position.toCameraUpdate(), animation = animation)
@@ -138,7 +139,7 @@ internal fun demoMapControls(
     scale = {
       val mapState = checkNotNull(LocalMapState.current)
       val material3 = settings.useMaterial3Controls
-      val metersPerDp = { mapState.viewport?.metersPerDpAtCenter ?: 0.0 }
+      val metersPerDp = { mapState.viewport?.metersPerDpAtCenter() ?: 0.0 }
       val zoom = { mapState.cameraPosition.zoom }
       if (material3) {
         DisappearingScaleBar(metersPerDp = metersPerDp, zoom = zoom)

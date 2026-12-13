@@ -18,6 +18,7 @@ import org.maplibre.compose.camera.CameraFit
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.camera.CameraUpdate
 import org.maplibre.compose.camera.DpPadding
+import org.maplibre.compose.camera.PitchLimit
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.MaplibreMap
 import org.maplibre.compose.map.rememberMapState
@@ -64,12 +65,12 @@ fun FlyToCity(mapState: MapState, city: Position) {
   // #endregion animate-fly
 }
 
-// #region set-position
+// #region move-camera
 fun showPlace(mapState: MapState, place: Position) {
-  mapState.setCameraPosition(mapState.cameraPosition.copy(center = place, zoom = 15.0))
+  mapState.moveCamera(CameraUpdate(center = place, zoom = 15.0))
 }
 
-// #endregion set-position
+// #endregion move-camera
 
 // #region animate-around
 suspend fun zoomInOn(mapState: MapState, place: Position) {
@@ -110,7 +111,7 @@ fun VisibleArea(mapState: MapState) {
   val viewport = mapState.viewport
   if (viewport != null) {
     Text("Zoom: ${viewport.cameraPosition.zoom}")
-    Text("Visible bounds: ${viewport.visibleBounds}")
+    Text("Visible bounds: ${viewport.visibleBounds()}")
   }
   // #endregion viewport
 }
@@ -134,7 +135,7 @@ fun CityMap(mapState: MapState) {
       CameraConstraints {
         minZoom = 10.0
         maxZoom = 18.0
-        maxPitch = 0.0
+        maxPitch = PitchLimit.Fixed(0.0)
         boundingBox = BoundingBox(west = -122.84, south = 45.43, east = -122.47, north = 45.65)
       },
   )

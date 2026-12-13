@@ -37,6 +37,7 @@ import org.maplibre.compose.map.internal.StandalonePresentationState
 import org.maplibre.compose.map.internal.appleRenderBackendDiagnostic
 import org.maplibre.compose.map.internal.loadRuntimeBackends
 import org.maplibre.compose.map.internal.mapPresentation
+import org.maplibre.compose.map.internal.observeAppMemoryPressure
 import org.maplibre.compose.map.internal.requirePhysicalExtent
 import org.maplibre.compose.map.internal.requirePositiveFinite
 import platform.Foundation.NSProcessInfo
@@ -49,9 +50,10 @@ import platform.darwin.dispatch_get_main_queue
  * Presents [state] on a caller-owned `CAMetalLayer`, without a Compose UI hierarchy.
  *
  * On iOS, use `MaplibreMapView` to host this presentation in UIKit; it supplies the layer, size,
- * and display scale. Custom layer hosts on iOS and macOS use [attachLayer]. Rendering runs while
- * [isActive] is true. The host must update activation from its own scene lifecycle and [close] when
- * it no longer needs the map.
+ * and display scale. Custom layer hosts on iOS and macOS use [attachLayer]. Use [isActive] to pause
+ * rendering and [close] when the host no longer needs the map. On iOS, the renderer frees memory it
+ * can rebuild, such as caches, when the app receives a memory warning, resigns active, or enters
+ * the background.
  *
  * One presentation or [MaplibreMap] presents a state at a time. Closing the presentation disposes
  * style effects but keeps the state and its camera. Closing the state closes the presentation.
@@ -135,6 +137,10 @@ internal constructor(
    * Whether rendering is enabled. Style composition continues while inactive. An inactive
    * presentation lets go of its layer but keeps its renderer and tiles, so the map shows again
    * without reloading when it becomes active.
+   *
+   * On iOS, the map also pauses when its scene is about to become inactive. It resumes once the
+   * scene is active and [isActive] is true. A layer without a scene follows the app's activation.
+   * These changes leave the value set by the host intact.
    */
   public var isActive: Boolean
     get() = active
@@ -203,9 +209,13 @@ internal constructor(
    * renderer retains the layer until it has stopped using it, so the host may release its reference
    * without waiting.
    *
+   * On iOS, attach a view's layer once the view is in a window so the map follows that window's
+   * scene. Reattach the layer if the view moves to another scene. A layer without a scene at
+   * attachment follows the app's activation until detached.
+   *
    * @param width The width in physical pixels.
    * @param height The height in physical pixels.
-   * @param density Physical pixels per logical pixel. A density change recreates the native map.
+   * @param density Physical pixels per logical pixel.
    */
   public fun attachLayer(
     layer: CAMetalLayer,
@@ -302,7 +312,12 @@ internal constructor(
         }
       DisposableEffect(controller) {
         this@AppleMapPresentation.controller = controller
+        // The renderer outlives its layer, including while the scene is inactive.
+        val memoryPressure = observeAppMemoryPressure {
+          session.presentation.reduceMemoryUse(controller)
+        }
         onDispose {
+          memoryPressure?.close()
           if (this@AppleMapPresentation.controller === controller) {
             this@AppleMapPresentation.controller = null
           }

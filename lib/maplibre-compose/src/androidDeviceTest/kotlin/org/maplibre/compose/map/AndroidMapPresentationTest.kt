@@ -165,20 +165,20 @@ class AndroidMapPresentationTest {
             checkNotNull(state.currentMapAttachment).session.presentation
           }
           // Session readiness is not Compose state, so poll it.
-          pollOnMain("the presented session") { presentation.readySession() != null }
+          pollOnMain("the presented session") { presentation.isReady }
 
           fixture.onMain { lifecycle.currentState = Lifecycle.State.CREATED }
-          pollOnMain("the stopped session to let go of its Surface") {
-            presentation.readySession() == null
-          }
+          pollOnMain("the stopped session to let go of its Surface") { !presentation.isReady }
           fixture.onMain { color = Color.Green }
           val beforeStart = first.frames
           fixture.onMain { lifecycle.currentState = Lifecycle.State.STARTED }
           first.awaitColor(Green, after = beforeStart)
+          pollOnMain("the resumed session") { presentation.isReady }
           val afterStart = presentation.retargetCount
 
           fixture.onMain { presenter.attachSurface(second.surface, 256, 192, 1f) }
           second.awaitColor(Green)
+          pollOnMain("the replacement surface") { presentation.isReady }
           fixture.onMain { assertNull(presenter.failure) }
           // The session lets go of its target and takes the next one instead of attaching anew.
           assertEquals(1, presentation.attachCount)
@@ -270,7 +270,7 @@ class AndroidMapPresentationTest {
           fixture.onMain { presenter.attachSurface(consumer.surface, 256, 192, 1f) }
           consumer.awaitColor(Red)
           val retainedCamera = CameraPosition(zoom = 4.0)
-          fixture.onMain { state.setCameraPosition(retainedCamera) }
+          fixture.onMain { state.moveCamera(retainedCamera.toCameraUpdate()) }
           fixture.await("the camera update before leaving the direct host") {
             state.cameraPosition.isCloseTo(retainedCamera)
           }
