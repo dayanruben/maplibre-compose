@@ -14,14 +14,9 @@ import org.maplibre.compose.source.GeoJsonSource
 import org.maplibre.compose.source.GeoJsonSourceHandle
 import org.maplibre.compose.source.ImageSource
 import org.maplibre.compose.source.ImageSourceHandle
-import org.maplibre.compose.source.MutableCustomGeometrySourceHandle
-import org.maplibre.compose.source.MutableCustomVectorTileSourceHandle
 import org.maplibre.compose.source.MutableGeoJsonSourceHandle
 import org.maplibre.compose.source.MutableImageSourceHandle
-import org.maplibre.compose.source.MutableRasterDemTileSourceHandle
-import org.maplibre.compose.source.MutableRasterTileSourceHandle
 import org.maplibre.compose.source.MutableSourceHandle
-import org.maplibre.compose.source.MutableVectorTileSourceHandle
 import org.maplibre.compose.source.RasterDemTileSource
 import org.maplibre.compose.source.RasterDemTileSourceHandle
 import org.maplibre.compose.source.RasterTileSource
@@ -98,27 +93,7 @@ public class StyleSources internal constructor(private val style: MapStyleState)
   public suspend fun add(source: ImageSource): MutableImageSourceHandle? =
     add(source as Source) as MutableImageSourceHandle?
 
-  /** [add] for a vector tile source. */
-  public suspend fun add(source: VectorTileSource): MutableVectorTileSourceHandle? =
-    add(source as Source) as MutableVectorTileSourceHandle?
-
-  /** [add] for a raster tile source. */
-  public suspend fun add(source: RasterTileSource): MutableRasterTileSourceHandle? =
-    add(source as Source) as MutableRasterTileSourceHandle?
-
-  /** [add] for a raster DEM tile source. */
-  public suspend fun add(source: RasterDemTileSource): MutableRasterDemTileSourceHandle? =
-    add(source as Source) as MutableRasterDemTileSourceHandle?
-
-  /** [add] for a custom geometry source. */
-  public suspend fun add(source: CustomGeometrySource): MutableCustomGeometrySourceHandle? =
-    add(source as Source) as MutableCustomGeometrySourceHandle?
-
-  /** [add] for a custom vector tile source. */
-  public suspend fun add(source: CustomVectorTileSource): MutableCustomVectorTileSourceHandle? =
-    add(source as Source) as MutableCustomVectorTileSourceHandle?
-
-  /** Iterates over the current loaded sources in engine style order. */
+  /** Iterates over the current loaded sources. */
   override fun iterator(): Iterator<SourceHandle> = style.sourceHandles().values.iterator()
 
   override fun toString(): String = "StyleSources(count=${style.sourceHandles().size})"
@@ -146,10 +121,10 @@ public class StyleLayers internal constructor(private val style: MapStyleState) 
 @Stable
 public class StyleImages internal constructor(private val style: MapStyleState) {
   /**
-   * Enqueues [image], replacing [id] in place. Preparation owns the pixels before submission. A
-   * successful replacement expires old handles; a rejected write keeps the previous image and its
-   * handles, and is logged. Images declared by style content cannot be overwritten. Writes are
-   * submitted inline and the engine applies them in submission order.
+   * Enqueues [image], replacing [id] in place. Preparation owns the pixels before submission.
+   * Submitting a write expires existing handles for [id]; a rejected write keeps the previous image
+   * and is logged. Images declared by style content cannot be overwritten. Writes are submitted
+   * inline and the engine applies them in submission order.
    */
   public fun set(id: String, image: ResolvedStyleImage) {
     setAll(mapOf(id to image))

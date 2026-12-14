@@ -34,9 +34,11 @@ import org.maplibre.compose.source.VectorTileProvider
 import org.maplibre.compose.source.imageSourceJson
 import org.maplibre.compose.source.internal.TileRequestCoordinator
 import org.maplibre.compose.source.internal.TileSourceType
+import org.maplibre.compose.source.internal.attributionHtmlOrEmpty
 import org.maplibre.compose.source.internal.featureStateSelector
 import org.maplibre.compose.source.internal.putGeoJsonOptions
 import org.maplibre.compose.source.internal.reconstructedSource
+import org.maplibre.compose.source.internal.styleSpecTypeOrNull
 import org.maplibre.compose.source.internal.toCanonicalTileId
 import org.maplibre.compose.style.PreparedImage
 import org.maplibre.compose.style.StyleHandleException
@@ -155,6 +157,15 @@ internal class StyleBinding(
   /** Bitmap image sources whose initial add has not completed yet, buffering later writes. */
   private val pendingImageSources = mutableMapOf<String, PendingImageSource>()
 
+  private class ImageProbe {
+    var superseded = false
+  }
+
+  /** Live handle tokens for queried style images; cleared on any write to that ID. */
+  private val imageTokens = mutableMapOf<String, Any>()
+  /** In-flight [lookupImageToken] queries so concurrent writes mark them stale without leaking. */
+  private val imageProbes = mutableMapOf<String, MutableList<ImageProbe>>()
+
   /** The map's current display density scale factor. */
   val scale: Float
     get() = getScale()
@@ -249,11 +260,11 @@ internal class StyleBinding(
   }
 
   /** Holds render updates while a synchronous revision submits its writes. */
-  fun commandGroup(action: () -> Unit) {
+  fun <T> commandGroup(action: () -> T): T {
     requireCurrent()
     map.discarding.beginCommandGroup()
     try {
-      action()
+      return action()
     } finally {
       map.discarding.endCommandGroup()
     }
@@ -288,13 +299,56 @@ internal class StyleBinding(
         content = stretchPx?.content?.let { ImageContent(it.left, it.top, it.right, it.bottom) },
       )
     // The engine replaces an existing image in place, so no existence read is needed.
-    return command { it.setStyleImage(id, image.pixels.ffi, options) }
+    return writeImageCommand(id) { it.setStyleImage(id, image.pixels.ffi, options) }
   }
 
-  fun removeImage(id: String): StyleCommand = command { it.removeStyleImage(id) }
+  fun removeImage(id: String): StyleCommand = writeImageCommand(id) { it.removeStyleImage(id) }
+
+  private fun writeImageCommand(
+    id: String,
+    start: (MapHandle) -> Completion<CommandCompletion>,
+  ): StyleCommand {
+    imageTokens.remove(id)
+    imageProbes[id]?.forEach { it.superseded = true }
+    return command(start)
+  }
+
+  fun isCurrentImage(id: String, token: Any): Boolean = imageTokens[id] === token
+
+  /**
+   * Queries whether [id] exists and returns a live token, or an expired one if raced by a write.
+   */
+  suspend fun lookupImageToken(id: String): Any? {
+    val probe = ImageProbe()
+    imageProbes.getOrPut(id) { mutableListOf() }.add(probe)
+    val exists =
+      try {
+        imageExists(id)
+      } finally {
+        imageProbes[id]?.let { probes ->
+          probes.remove(probe)
+          if (probes.isEmpty()) imageProbes.remove(id)
+        }
+      }
+    if (!exists || !isLoaded) return null
+    return if (probe.superseded) Any() else imageTokens.getOrPut(id) { Any() }
+  }
 
   /** @return whether the style holds an image with [id]. */
   suspend fun imageExists(id: String): Boolean = query { it.getStyleImage(id) } != null
+
+  /** Reads source type and attribution directly without reconstructing a [Source]. */
+  suspend fun sourceMetadata(id: String): StyleContents.SourceEntry? =
+    (query { it.getStyleSourceJson(id) }?.toJsonElement() as? JsonObject)?.toSourceEntry()
+
+  /** Captures source type and attribution for every source in one ordered query. */
+  suspend fun sourceMetadata(): Map<String, StyleContents.SourceEntry> =
+    parseSourcesJson(query { it.listStyleSources() }).mapValues { (_, json) ->
+      json.toSourceEntry()
+    }
+
+  private fun JsonObject.toSourceEntry(): StyleContents.SourceEntry =
+    StyleContents.SourceEntry(styleSpecTypeOrNull(), attributionHtmlOrEmpty())
 
   suspend fun getSource(id: String): Source? =
     (query { it.getStyleSourceJson(id) }?.toJsonElement() as? JsonObject)?.let {
@@ -333,6 +387,8 @@ internal class StyleBinding(
       it.finished = true
     }
     pendingImageSources.clear()
+    imageTokens.clear()
+    imageProbes.clear()
   }
 
   fun setSourceVolatile(sourceId: String, value: Boolean) {
@@ -376,7 +432,6 @@ internal class StyleBinding(
    * them.
    */
   fun removeSource(sourceId: String): StyleCommand {
-    identity.sources.remove(sourceId)
     val pendingImage = pendingImageSources[sourceId]
     val geoJson = geoJsonCoordinators[sourceId]
     val tiles = tileCoordinators[sourceId]
@@ -384,10 +439,8 @@ internal class StyleBinding(
     if (pendingImage != null && pendingImage.pendingRemoval == null) {
       pendingImage.pendingRemoval = removed
     }
-    // The data providers keep serving a source whose removal native refuses.
     removed.invokeOnCompletion { error ->
       if (error != null) return@invokeOnCompletion
-      if (pendingImageSources[sourceId] === pendingImage) pendingImageSources.remove(sourceId)
       if (geoJsonCoordinators[sourceId] === geoJson) geoJsonCoordinators.remove(sourceId)
       geoJson?.close()
       if (tileCoordinators[sourceId] === tiles) tileCoordinators.remove(sourceId)
@@ -554,12 +607,11 @@ internal class StyleBinding(
     coordinates: List<Position>,
     image: PreparedImage,
   ): StyleCommand {
-    val installation = identity.sources.get(sourceId)
     val added = command {
       it.addStyleSourceJson(sourceId, imageSourceJson(url = null, coordinates).toString())
     }
     val outcome = CompletableDeferred<Unit>()
-    val pending = PendingImageSource(installation)
+    val pending = PendingImageSource()
     val previous = pendingImageSources.put(sourceId, pending)
     added.invokeOnCompletion { error ->
       if (error != null) {
@@ -630,14 +682,14 @@ internal class StyleBinding(
     val corners = coordinates?.map { it.toLatLng() }
     val options = ImageSourceOptions(url = url, coordinates = corners, image = image?.pixels?.ffi)
     val pending = pendingImageSources[sourceId]
-    if (pending != null && identity.sources.isCurrent(sourceId, pending.installation)) {
+    if (pending != null && pending.pendingRemoval == null) {
       pending.pendingUpdates += options
       return
     }
     write { it.updateImageSource(sourceId, options) }
   }
 
-  private class PendingImageSource(val installation: Any) {
+  private class PendingImageSource {
     val pendingUpdates = mutableListOf<ImageSourceOptions>()
     var pendingRemoval: StyleCommand? = null
     var invalidated = false

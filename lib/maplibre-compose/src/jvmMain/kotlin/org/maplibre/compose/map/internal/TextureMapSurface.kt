@@ -38,9 +38,6 @@ internal fun TextureMapSurface(
 internal class TextureSurfaceController(
   private val renderer: MapRenderer,
   private val hostResult: MapHostResult,
-  override val preparesOnFrame: Boolean = false,
-  private var targetAvailable: Boolean = true,
-  private val onFailure: ((Throwable) -> Unit)? = null,
 ) : ComposeMapSurface {
   private var host = (hostResult as? MapHostResult.Created)?.host
   private var createFallback = (hostResult as? MapHostResult.Created)?.createFallback
@@ -51,7 +48,6 @@ internal class TextureSurfaceController(
   @Volatile private var closed = false
   private var nextFrameId = 1L
   private var failures = 0
-  private var configuredExtent = MapExtent.Empty
   private var presentation: CompletedPresentation? = null
   private var destination: MapDestination? = null
   private var presentationExtent = MapExtent.Empty
@@ -64,19 +60,6 @@ internal class TextureSurfaceController(
     if (enabled == value) return
     enabled = value
     requestFrame()
-  }
-
-  /** Release only the target while a platform surface is unavailable. */
-  fun setTargetAvailable(value: Boolean) {
-    if (closed || targetAvailable == value) return
-    targetAvailable = value
-    if (value) {
-      requestFrame()
-    } else {
-      val current = session ?: return
-      clearPresentation()
-      renderer.onTargetLost(current)
-    }
   }
 
   override fun attach(requestFrame: () -> Unit) {
@@ -126,19 +109,8 @@ internal class TextureSurfaceController(
 
   override fun prepare(extent: MapExtent): Boolean {
     val host = host ?: return false
-    if (closed || failed.load() || !enabled || !targetAvailable || extent.isEmpty) return false
+    if (closed || failed.load() || !enabled || extent.isEmpty) return false
     val frameId = nextFrameId++
-    if (configuredExtent != extent) {
-      try {
-        renderer.onSurfaceChanged(extent)
-        configuredExtent = extent
-      } catch (error: Throwable) {
-        rethrowIfFatal(error)
-        clearPresentation()
-        fail(error)
-        return false
-      }
-    }
     try {
       val acquired = host.acquireFrame(extent)
       if (acquired == MapFrameAcquisition.NotReady) {
@@ -164,7 +136,6 @@ internal class TextureSurfaceController(
               candidate!!.anchor = result.projection?.anchor ?: renderer.presentationAnchor(extent)
             }
             FrameResult.AwaitUpdate -> Unit
-            FrameResult.RetryNextFrame -> requestFrame()
           }
           if (presentationExtent != extent || candidate != null) {
             destinationAnchor = candidate?.anchor ?: renderer.presentationAnchor(extent)
@@ -210,11 +181,6 @@ internal class TextureSurfaceController(
       )
     this.destination = destination
     renderer.presentFrame(completed.projection, destination, extent.scaleFactor)
-    try {
-      host?.present(destination)
-    } catch (error: Throwable) {
-      recover(error, nextFrameId - 1)
-    }
   }
 
   override fun draw(scope: DrawScope) {
@@ -286,7 +252,6 @@ internal class TextureSurfaceController(
       host = nextHost
       session = nextSession
       failures = 0
-      configuredExtent = MapExtent.Empty
       offerSurface(nextSession)
     } catch (fallbackError: Throwable) {
       fallbackError.addSuppressed(cause)
@@ -297,10 +262,6 @@ internal class TextureSurfaceController(
   private fun fail(error: Throwable) {
     rethrowIfFatal(error)
     if (!failed.compareAndSet(expectedValue = false, newValue = true)) return
-    if (onFailure != null) {
-      onFailure(error)
-      return
-    }
     MapLog.e(error) { "Map surface failed" }
     runCatching { renderer.close() }.onFailure { MapLog.e(it) { "Map renderer failed to close" } }
   }
@@ -353,9 +314,6 @@ private class MapHostSessionImpl(
 
   override val isClosed: Boolean
     get() = closed() || retired
-
-  override val backends: RenderBackendPair
-    get() = host.backends
 
   override val producerSyncKinds: GpuSyncKindFlag
     get() = host.producerSyncKinds

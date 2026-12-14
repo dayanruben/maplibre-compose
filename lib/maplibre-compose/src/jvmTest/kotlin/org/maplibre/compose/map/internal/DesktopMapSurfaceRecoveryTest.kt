@@ -27,20 +27,12 @@ class DesktopMapSurfaceRecoveryTest {
   fun rearmed_desktop_frames_observe_maximum_fps() = runFfiComposeUiTest {
     // The cap holds on the frame clock, whose time this test's clock advances by whole frames.
     val starts = mutableListOf<Long>()
-    val recording = RecordingRenderer(additionalFrameRequests = 3)
     val capped =
-      object : MapRenderer by recording {
-        override val maximumFps = 10
-
-        override fun render(
-          host: MapHostSession,
-          frame: MapFrame,
-          captureProjection: Boolean,
-        ): FrameResult {
-          starts += mainClock.currentTime
-          return recording.render(host, frame, captureProjection)
-        }
-      }
+      RecordingRenderer(
+        maximumFps = 10,
+        additionalFrameRequests = 3,
+        onRender = { _, _, _ -> starts += mainClock.currentTime },
+      )
     val factory = FakeMapHostFactory()
     val result = factory.create(factory.bridges.single())
     setContent { TextureMapSurface(capped, result, Modifier.size(64.dp)) }
@@ -56,20 +48,11 @@ class DesktopMapSurfaceRecoveryTest {
   fun resizing_a_desktop_surface_observes_maximum_fps() = runFfiComposeUiTest {
     mainClock.autoAdvance = false
     val starts = mutableListOf<Long>()
-    val recording = RecordingRenderer()
     val capped =
-      object : MapRenderer by recording {
-        override val maximumFps = 10
-
-        override fun render(
-          host: MapHostSession,
-          frame: MapFrame,
-          captureProjection: Boolean,
-        ): FrameResult {
-          starts += mainClock.currentTime
-          return recording.render(host, frame, captureProjection)
-        }
-      }
+      RecordingRenderer(
+        maximumFps = 10,
+        onRender = { _, _, _ -> starts += mainClock.currentTime },
+      )
     val factory = FakeMapHostFactory()
     val result = factory.create(factory.bridges.single())
     val width = mutableStateOf(64.dp)
@@ -160,29 +143,13 @@ class DesktopMapSurfaceRecoveryTest {
   @Test
   fun hiding_a_surface_clears_its_projection_without_waiting_for_a_capped_frame() =
     runFfiComposeUiTest {
-      val renderer = RecordingRenderer()
       var published = false
       val projectingRenderer =
-        object : MapRenderer by renderer {
-          override val maximumFps = 1
-
-          override fun render(
-            host: MapHostSession,
-            frame: MapFrame,
-            captureProjection: Boolean,
-          ): FrameResult {
-            renderer.render(host, frame, captureProjection)
-            return FrameResult.Rendered(RecordingProjection(frame.target.extent, 1) {})
-          }
-
-          override fun presentFrame(
-            projection: MapFrameProjection?,
-            destination: MapDestination,
-            scaleFactor: Double,
-          ) {
-            published = projection != null
-          }
-        }
+        RecordingRenderer(
+          maximumFps = 1,
+          createProjection = { frame -> RecordingProjection(frame.target.extent, 1) {} },
+          onPresent = { projection -> published = projection != null },
+        )
       val factory = FakeMapHostFactory()
       val result = factory.create(factory.bridges.single())
       val visible = mutableStateOf(true)
@@ -287,16 +254,6 @@ class DesktopMapSurfaceRecoveryTest {
     }
 
   @Test
-  fun a_temporarily_unavailable_target_retries_without_an_engine_request() = runFfiComposeUiTest {
-    val renderer = RecordingRenderer(renderResults = ArrayDeque(listOf(FrameResult.RetryNextFrame)))
-    val factory = FakeMapHostFactory()
-    setSurfaceContent(renderer, factory)
-    waitUntil(timeoutMillis = TimeoutMillis) { renderer.renderedFrames == 2 }
-    waitForIdle()
-    assertEquals(2, factory.created.single().acquireCount)
-  }
-
-  @Test
   fun requests_during_preparation_produce_one_later_attempt() = runFfiComposeUiTest {
     val renderer = RecordingRenderer(additionalFrameRequests = 1)
     val factory = FakeMapHostFactory()
@@ -309,27 +266,18 @@ class DesktopMapSurfaceRecoveryTest {
   @Test
   fun failed_completion_closes_both_the_candidate_and_the_retained_projection() =
     runFfiComposeUiTest {
-      val renderer = RecordingRenderer()
       val factory = FakeMapHostFactory()
       val host = (factory.create(factory.bridges.single()) as MapHostResult.Created).host
       var failCompletion = false
       var created = 0
       val closed = mutableListOf<Int>()
-      val projectingRenderer =
-        object : MapRenderer by renderer {
-          override fun render(
-            host: MapHostSession,
-            frame: MapFrame,
-            captureProjection: Boolean,
-          ): FrameResult {
-            val result = renderer.render(host, frame, captureProjection)
-            if (result !is FrameResult.Rendered) return result
+      val renderer =
+        RecordingRenderer(
+          createProjection = { frame ->
             val id = ++created
-            return FrameResult.Rendered(
-              RecordingProjection(frame.target.extent, id) { closed += id },
-            )
-          }
-        }
+            RecordingProjection(frame.target.extent, id) { closed += id }
+          },
+        )
       val failingHost =
         object : MapHost by host {
           override fun completeProducerAccess(frame: MapFrame) {
@@ -339,9 +287,7 @@ class DesktopMapSurfaceRecoveryTest {
         }
       val show = mutableStateOf(true)
       val result = MapHostResult.Created(failingHost)
-      setContent {
-        if (show.value) TextureMapSurface(projectingRenderer, result, Modifier.size(64.dp))
-      }
+      setContent { if (show.value) TextureMapSurface(renderer, result, Modifier.size(64.dp)) }
       waitUntil(timeoutMillis = TimeoutMillis) { created > 0 }
       waitForIdle()
       assertEquals(created - 1, closed.size)
@@ -359,7 +305,6 @@ class DesktopMapSurfaceRecoveryTest {
   @Test
   fun preparation_publishes_before_overlay_placement_and_retains_skipped_projections() =
     runFfiComposeUiTest {
-      val renderer = RecordingRenderer()
       val factory = FakeMapHostFactory()
       val host = (factory.create(factory.bridges.single()) as MapHostResult.Created).host
       var placedProjection = 0
@@ -368,29 +313,16 @@ class DesktopMapSurfaceRecoveryTest {
       val projectionCloses = mutableListOf<Int>()
       val published = mutableStateOf(0)
       var nextProjection = 0
-      val projectingRenderer =
-        object : MapRenderer by renderer {
-          override fun render(
-            host: MapHostSession,
-            frame: MapFrame,
-            captureProjection: Boolean,
-          ): FrameResult {
-            val result = renderer.render(host, frame, captureProjection)
-            if (result !is FrameResult.Rendered) return result
+      val renderer =
+        RecordingRenderer(
+          createProjection = { frame ->
             val id = ++nextProjection
-            return FrameResult.Rendered(
-              RecordingProjection(frame.target.extent, id) { projectionCloses += id },
-            )
-          }
-
-          override fun presentFrame(
-            projection: MapFrameProjection?,
-            destination: MapDestination,
-            scaleFactor: Double,
-          ) {
+            RecordingProjection(frame.target.extent, id) { projectionCloses += id }
+          },
+          onPresent = { projection ->
             published.value = (projection as? RecordingProjection)?.id ?: 0
-          }
-        }
+          },
+        )
       val recordingHost =
         object : MapHost by host {
           override fun draw(
@@ -409,7 +341,7 @@ class DesktopMapSurfaceRecoveryTest {
         if (show.value)
           Box(Modifier.size(64.dp)) {
             TextureMapSurface(
-              projectingRenderer,
+              renderer,
               MapHostResult.Created(recordingHost),
               Modifier.size(64.dp),
             )
@@ -589,23 +521,68 @@ class DesktopMapSurfaceRecoveryTest {
       val resizeDraws = host.drawRecords.drop(drawsBeforeResize)
       assertTrue(resizeDraws.isNotEmpty())
       assertTrue(resizeDraws.all { it.target == completedTarget })
-      // The completed frame stays centered, shifted by the anchor's move of 12 pixels on each axis.
-      for (draw in resizeDraws) {
-        assertEquals((draw.scopeWidth - draw.destinationWidth) / 2 + 12, draw.destinationLeft)
-        assertEquals((draw.scopeHeight - draw.destinationHeight) / 2 + 12, draw.destinationTop)
-      }
+      // Once prepare runs at the new size, the completed frame aligns with the current anchor
+      // (shifted by the anchor's move of 12 pixels on each axis).
+      val alignedDraw = resizeDraws.last()
+      assertEquals(
+        (alignedDraw.scopeWidth - alignedDraw.destinationWidth) / 2 + 12,
+        alignedDraw.destinationLeft,
+      )
+      assertEquals(
+        (alignedDraw.scopeHeight - alignedDraw.destinationHeight) / 2 + 12,
+        alignedDraw.destinationTop,
+      )
     }
 
   @Test
-  fun render_uses_the_extent_configured_for_the_same_frame() = runFfiComposeUiTest {
-    val renderer = RecordingRenderer()
-    val factory = FakeMapHostFactory()
+  fun resize_preserves_completed_frame_anchor_before_first_prepare_at_new_size() =
+    runFfiComposeUiTest {
+      val renderer = RecordingRenderer()
+      val factory = FakeMapHostFactory()
+      val size = mutableStateOf(64.dp)
+      val hostResult = factory.create(factory.bridges.single())
+      renderer.presentationAnchorOffsetX = 12
+      renderer.presentationAnchorOffsetY = -4
 
-    setSurfaceContent(renderer, factory)
-    waitUntil(timeoutMillis = TimeoutMillis) { renderer.renderedFrames > 0 }
+      setContent { TextureMapSurface(renderer, hostResult, Modifier.size(size.value)) }
+      val host = factory.created.single()
+      waitUntil(timeoutMillis = TimeoutMillis) { host.drawRecords.isNotEmpty() }
+      val completedTarget = host.drawRecords.last().target
+      val drawsBeforeResize = host.drawRecords.size
 
-    assertEquals(renderer.renderTargets.first().extent, renderer.surfaceExtentAtRenders.first())
-  }
+      renderer.presentationAnchorOffsetX = 24
+      renderer.presentationAnchorOffsetY = 8
+      renderer.skipAllRenders = true
+      host.notReadyAcquires = 2
+      size.value = 96.dp
+      waitUntil(timeoutMillis = TimeoutMillis) { host.drawRecords.size > drawsBeforeResize }
+
+      // Before prepare succeeds at the new size, measurement preserves the completed frame's own
+      // anchor offset rather than jumping to the renderer's cached anchor.
+      val interimDraw = host.drawRecords[drawsBeforeResize]
+      assertEquals(completedTarget, interimDraw.target)
+      assertEquals(
+        (interimDraw.scopeWidth - interimDraw.destinationWidth) / 2,
+        interimDraw.destinationLeft,
+      )
+      assertEquals(
+        (interimDraw.scopeHeight - interimDraw.destinationHeight) / 2,
+        interimDraw.destinationTop,
+      )
+
+      waitUntil(timeoutMillis = TimeoutMillis) { renderer.skippedFrames > 0 }
+      waitForIdle()
+      val alignedDraw = host.drawRecords.last()
+      assertEquals(completedTarget, alignedDraw.target)
+      assertEquals(
+        (alignedDraw.scopeWidth - alignedDraw.destinationWidth) / 2 + 12,
+        alignedDraw.destinationLeft,
+      )
+      assertEquals(
+        (alignedDraw.scopeHeight - alignedDraw.destinationHeight) / 2 + 12,
+        alignedDraw.destinationTop,
+      )
+    }
 
   @Test
   fun extended_not_ready_does_not_consume_recovery() = runFfiComposeUiTest {
@@ -753,42 +730,20 @@ class DesktopMapSurfaceRecoveryTest {
   }
 
   @Test
-  fun resize_failure_closes_the_renderer_once() = runFfiComposeUiTest {
-    val renderer = RecordingRenderer()
-    val factory = FakeMapHostFactory()
-    val size = mutableStateOf(64.dp)
-    val hostResult = factory.create(factory.bridges.single())
-
-    setContent { TextureMapSurface(renderer, hostResult, Modifier.size(size.value)) }
-    waitUntil(timeoutMillis = TimeoutMillis) { renderer.renderedFrames > 0 }
-    renderer.failingSurfaceChanges = 1
-    size.value = 96.dp
-    waitUntil(timeoutMillis = TimeoutMillis) { renderer.closeCount == 1 }
-    waitForIdle()
-    assertEquals(1, renderer.closeCount)
-  }
-
-  @Test
   fun host_producer_sync_kinds_and_waits_pass_through_surface_session() = runFfiComposeUiTest {
     val expectedKinds = GpuSyncKindFlag.VULKAN_TIMELINE_SEMAPHORE or GpuSyncKindFlag.CPU_COMPLETE
     val sync = GpuSync(kind = GpuSyncKind.VULKAN_TIMELINE_SEMAPHORE, handle = 42uL, value = 7uL)
     var observedKinds: GpuSyncKindFlag? = null
-    val recording = RecordingRenderer()
     val renderer =
-      object : MapRenderer by recording {
-        override fun render(
-          host: MapHostSession,
-          frame: MapFrame,
-          captureProjection: Boolean,
-        ): FrameResult {
+      RecordingRenderer(
+        onRender = { host, _, _ ->
           observedKinds = host.producerSyncKinds
           host.awaitProducerSync(sync)
-          return recording.render(host, frame, captureProjection)
-        }
-      }
+        },
+      )
     val factory = FakeMapHostFactory(configureHost = { it.producerSyncKinds = expectedKinds })
     setSurfaceContent(renderer, factory)
-    waitUntil(timeoutMillis = TimeoutMillis) { recording.renderedFrames > 0 }
+    waitUntil(timeoutMillis = TimeoutMillis) { renderer.renderedFrames > 0 }
     waitForIdle()
 
     assertEquals(expectedKinds, observedKinds)
@@ -835,18 +790,17 @@ class DesktopMapSurfaceRecoveryTest {
   }
 
   private class RecordingRenderer(
+    override val maximumFps: Int? = null,
     private var failingRenders: Int = 0,
     private val unexpectedFailure: Boolean = false,
-    private val requestAnotherFrame: Boolean = false,
-    private val renderResults: ArrayDeque<FrameResult> = ArrayDeque(),
     private var additionalFrameRequests: Int = 0,
     private var failingSurfaceLosses: Int = 0,
+    private val onRender: ((MapHostSession, MapFrame, Boolean) -> Unit)? = null,
+    private val createProjection: ((MapFrame) -> MapFrameProjection)? = null,
+    private val onPresent: ((MapFrameProjection?) -> Unit)? = null,
   ) : MapRenderer {
-    override val backend: MapRenderBackend = MapRenderBackend.Vulkan
     val lifecycle: MutableList<String> = mutableListOf()
     val renderTargets: MutableList<MapRenderTarget> = mutableListOf()
-    val surfaceChanges: MutableList<MapExtent> = mutableListOf()
-    val surfaceExtentAtRenders: MutableList<MapExtent?> = mutableListOf()
     var renderedFrames = 0
       private set
 
@@ -856,7 +810,6 @@ class DesktopMapSurfaceRecoveryTest {
     var closeCount = 0
       private set
 
-    var failingSurfaceChanges = 0
     var skipNextRender = false
     var skipAllRenders = false
     var presentationAnchorOffsetX = 0
@@ -868,14 +821,6 @@ class DesktopMapSurfaceRecoveryTest {
 
     fun requestFrame() {
       hostSession?.requestFrame()
-    }
-
-    override fun onSurfaceChanged(extent: MapExtent) {
-      if (failingSurfaceChanges > 0) {
-        failingSurfaceChanges--
-        throw IllegalStateException("cannot resize to ${extent.width}x${extent.height}")
-      }
-      surfaceChanges += extent
     }
 
     override fun onSurfaceAvailable(session: MapHostSession) {
@@ -897,6 +842,7 @@ class DesktopMapSurfaceRecoveryTest {
       frame: MapFrame,
       captureProjection: Boolean,
     ): FrameResult {
+      onRender?.invoke(host, frame, captureProjection)
       if (failingRenders > 0) {
         failingRenders--
         val error = "renderer lost its device on generation ${frame.target.generation}"
@@ -905,9 +851,8 @@ class DesktopMapSurfaceRecoveryTest {
       }
       renderedFrames++
       renderTargets += frame.target
-      surfaceExtentAtRenders += surfaceChanges.lastOrNull()
-      if (requestAnotherFrame || additionalFrameRequests > 0) {
-        if (additionalFrameRequests > 0) additionalFrameRequests--
+      if (additionalFrameRequests > 0) {
+        additionalFrameRequests--
         hostSession?.requestFrame()
       }
       if (skipNextRender || skipAllRenders) {
@@ -915,7 +860,15 @@ class DesktopMapSurfaceRecoveryTest {
         skippedFrames++
         return FrameResult.AwaitUpdate
       }
-      return renderResults.removeFirstOrNull() ?: FrameResult.Rendered()
+      return FrameResult.Rendered(createProjection?.invoke(frame))
+    }
+
+    override fun presentFrame(
+      projection: MapFrameProjection?,
+      destination: MapDestination,
+      scaleFactor: Double,
+    ) {
+      onPresent?.invoke(projection)
     }
 
     override fun presentationAnchor(extent: MapExtent): MapPresentationAnchor {

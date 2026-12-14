@@ -9,7 +9,6 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import org.maplibre.compose.internal.formatToString
@@ -21,14 +20,11 @@ import org.maplibre.compose.map.internal.StyleResourceCommands
 import org.maplibre.compose.map.rememberMapState
 import org.maplibre.compose.source.SourceHandle
 import org.maplibre.compose.source.sourceHandle
-import org.maplibre.compose.source.sourceKind
-import org.maplibre.compose.style.internal.SourceDefinition
 import org.maplibre.compose.style.internal.StyleBinding
 import org.maplibre.compose.style.internal.StyleMutationException
 import org.maplibre.compose.style.internal.StyleSnapshot
 import org.maplibre.compose.style.internal.reportRejectedStyleWrite
 import org.maplibre.compose.style.internal.scaledBy
-import org.maplibre.compose.style.internal.summary
 import org.maplibre.compose.style.internal.withScaledTransitions
 
 /**
@@ -118,9 +114,6 @@ internal constructor(
       declarations = StyleDeclarations(value)
     }
 
-  internal fun desiredSourceDefinition(id: String): SourceDefinition? =
-    declarations.sources[id] ?: owner.resourceCommands.sourceDefinition(id)
-
   internal fun isSourceWritable(id: String): Boolean = id !in declarations.sources
 
   internal fun isLayerWritable(id: String): Boolean = id !in declarations.layers
@@ -171,7 +164,7 @@ internal constructor(
   internal fun isReadyBinding(binding: StyleBinding): Boolean =
     loadState == StyleLoadState.Ready && isCurrentLoadedStyle(binding)
 
-  private var loadedStyle: StyleBinding? = null
+  private var loadedStyle: StyleBinding? by mutableStateOf(null, referentialEqualityPolicy())
   private var sourcesState: Map<String, SourceHandle> by
     mutableStateOf(emptyMap(), referentialEqualityPolicy())
   private var layersState: Map<String, LayerHandle> by
@@ -214,11 +207,6 @@ internal constructor(
 
   // The base style is left out: a style URL or JSON can contain an access token.
   override fun toString(): String = formatToString("MapStyleState", "loadState" to loadState)
-
-  /** Suspends while a style is loading. Source and layer handles are published when it ends. */
-  internal suspend fun awaitLoaded() {
-    loadStates.first { it !is StyleLoadState.Loading }
-  }
 
   /** Sources in the current loaded-style generation. */
   public val sources: StyleSources = StyleSources(this)
@@ -314,7 +302,7 @@ internal constructor(
   private suspend fun <T> readStyle(read: suspend (StyleBinding) -> T?): T? {
     owner.requireOpen()
     val current = readyLoadedStyle() ?: return null
-    return operationGuard(current).read({ true }) { read(current) }
+    return readHandle(current) { read(current) }
   }
 
   /** Submits a write inline on main, or logs that no style is ready. */
@@ -334,10 +322,6 @@ internal constructor(
     } catch (error: StyleMutationException) {
       reportRejectedStyleWrite(target, value, error)
     }
-  }
-
-  internal fun forgetSourceHandle(id: String) {
-    sourcesState = sourcesState - id
   }
 
   internal fun sourceHandle(id: String): SourceHandle? {
@@ -393,18 +377,16 @@ internal constructor(
   /** Builds the resources of [current] from what main submitted to it. */
   internal fun resources(current: StyleBinding): LoadedStyleResources {
     val sourceMetadata =
-      current.contents.sources.mapValues { (id, entry) ->
-        val definition = desiredSourceDefinition(id)
+      current.contents.sources.mapValues { (_, entry) ->
         LoadedSourceMetadata(
-          identity = current.identity.sources.get(id),
+          identity = entry.token,
           kind = entry.kind,
           attributionHtml = entry.attributionHtml,
-          composed = definition != null,
         )
       }
     val layerMetadata =
-      current.contents.layers.associate { summary ->
-        summary.id to LoadedLayerMetadata(current.identity.layers.get(summary.id), summary)
+      current.contents.layers.associate { entry ->
+        entry.summary.id to LoadedLayerMetadata(entry.token, entry.summary)
       }
     return LoadedStyleResources(current, sourceMetadata, layerMetadata)
   }
@@ -415,22 +397,22 @@ internal constructor(
    */
   internal suspend fun refreshSource(current: StyleBinding, id: String) {
     val entry = current.contents.sources[id] ?: return
-    val source = current.getSource(id) ?: return
+    val metadata = current.sourceMetadata(id) ?: return
     if (!isCurrentLoadedStyle(current) || !current.isLoaded) return
     if (current.contents.sources[id] !== entry) return
-    current.contents.updateSource(id, source, desiredSourceDefinition(id))
+    current.contents.updateSource(id, metadata)
     publish(current)
   }
 
   /** [refreshSource] for every source, in one ordered read. */
   internal suspend fun refreshSources(current: StyleBinding) {
     val entries = current.contents.sources.toMap()
-    val sources = current.sources()
+    val metadata = current.sourceMetadata()
     if (!isCurrentLoadedStyle(current) || !current.isLoaded) return
     entries.forEach { (id, entry) ->
-      val source = sources[id] ?: return@forEach
+      val source = metadata[id] ?: return@forEach
       if (current.contents.sources[id] === entry) {
-        current.contents.updateSource(id, source, desiredSourceDefinition(id))
+        current.contents.updateSource(id, source)
       }
     }
     publish(current)
@@ -448,9 +430,10 @@ internal constructor(
   /** Builds and publishes handles on the state owner, reusing unchanged resource identities. */
   internal fun updateResources(resources: LoadedStyleResources) {
     val current = resources.binding
-    current.identity.sources.retain(resources.sources.keys)
-    current.identity.layers.retain(resources.layers.keys)
     val previous = publishedResources?.takeIf { it.binding === current }
+    if (previous == resources && previous.layers.keys.toList() == resources.layers.keys.toList()) {
+      return
+    }
     val sources =
       resources.sources
         .mapNotNull { (id, metadata) ->
@@ -461,13 +444,7 @@ internal constructor(
                 id = id,
                 kind = kind,
                 attributionHtml = metadata.attributionHtml,
-                currentKind = {
-                  if (!current.identity.sources.isCurrent(id, metadata.identity)) null
-                  else if (metadata.composed)
-                    desiredSourceDefinition(id)?.let { sourceKind(it, null) } ?: kind
-                  else kind
-                },
-                operations = operationGuard(current),
+                styleState = this,
               )
           id to handle
         }
@@ -478,11 +455,7 @@ internal constructor(
           val summary = metadata.summary ?: return@mapNotNull null
           val handle =
             layersState[id]?.takeIf { previous?.layers?.get(id) == metadata }
-              ?: current.layerHandle(
-                summary,
-                isCurrentResource = { current.identity.layers.isCurrent(id, metadata.identity) },
-                operations = operationGuard(current),
-              )
+              ?: current.layerHandle(summary, styleState = this)
           id to handle
         }
         .toMap()
@@ -497,62 +470,32 @@ internal constructor(
   internal fun layerHandles(): Map<String, LayerHandle> =
     if (readyLoadedStyle() == null) emptyMap() else layersState
 
-  internal fun operationGuard(style: StyleBinding): StyleHandleOperationGuard =
-    object : StyleHandleOperationGuard {
-      override fun requireOpen() = owner.requireOpen()
+  internal fun isStyleLive(binding: StyleBinding): Boolean =
+    owner.isCurrent(binding) && binding.isLoaded
 
-      override fun isReady(): Boolean = owner.isCurrent(style)
-
-      override fun post(target: String, isResourceCurrent: () -> Boolean, action: () -> Unit) {
-        if (!isReady() || !style.isLoaded) {
-          MapLog.w { "$target was not written: the loaded style changed first" }
-          return
-        }
-        if (!isResourceCurrent()) {
-          MapLog.w { "$target was not written: it was removed or replaced first" }
-          return
-        }
-        try {
-          action()
-        } catch (error: StyleMutationException) {
-          reportRejectedStyleWrite(target, null, error)
-        }
+  internal suspend fun <T> readHandle(
+    binding: StyleBinding,
+    isResourceCurrent: () -> Boolean = { true },
+    action: suspend () -> T?,
+  ): T? {
+    fun live() = isStyleLive(binding) && isResourceCurrent()
+    if (!live()) return null
+    val result =
+      try {
+        action()
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        if (live()) throw error
+        return null
       }
-
-      override suspend fun <T> read(
-        isResourceCurrent: () -> Boolean,
-        action: suspend () -> T?,
-      ): T? {
-        fun live() = isReady() && style.isLoaded && isResourceCurrent()
-        if (!live()) return null
-        val result =
-          try {
-            action()
-          } catch (error: CancellationException) {
-            throw error
-          } catch (error: Exception) {
-            if (live()) throw error
-            return null
-          }
-        return result.takeIf { live() }
-      }
-
-      override fun isSourceWritable(id: String): Boolean = this@MapStyleState.isSourceWritable(id)
-
-      override fun isLayerWritable(id: String): Boolean = this@MapStyleState.isLayerWritable(id)
-
-      override fun removeSource(id: String, identity: Any, onRemoved: () -> Unit) =
-        owner.resourceCommands.removeSource(id, style, identity, onRemoved)
-
-      override fun requireSourceWritable(id: String) = this@MapStyleState.requireSourceWritable(id)
-
-      override fun requireLayerWritable(id: String) = this@MapStyleState.requireLayerWritable(id)
-    }
+    return result.takeIf { live() }
+  }
 }
 
 private class StyleDeclarations(val revision: StyleSnapshot) {
-  val sources = revision.sources.associateBy { it.id }
-  val layers = revision.layers.associate { it.definition.id to it.definition.summary() }
+  val sources = revision.sources.mapTo(mutableSetOf()) { it.id }
+  val layers = revision.layers.mapTo(mutableSetOf()) { it.definition.id }
   val images = revision.images.mapTo(mutableSetOf()) { it.id }
 }
 
@@ -566,7 +509,6 @@ internal data class LoadedSourceMetadata(
   val identity: Any,
   val kind: String?,
   val attributionHtml: String,
-  val composed: Boolean,
 )
 
 internal data class LoadedLayerMetadata(val identity: Any, val summary: LayerSummary?)

@@ -1,7 +1,5 @@
 package org.maplibre.compose.map
 
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -36,7 +34,6 @@ import org.maplibre.compose.interaction.internal.TapFamily
 import org.maplibre.compose.interaction.internal.captureClickTarget
 import org.maplibre.compose.map.internal.FeatureQuery
 import org.maplibre.compose.style.BaseStyle
-import org.maplibre.compose.style.internal.StyleSnapshot
 import org.maplibre.compose.testing.MapFixture
 import org.maplibre.compose.testing.MapTestResult
 import org.maplibre.compose.testing.createMapFixture
@@ -226,8 +223,8 @@ class MapQueryTest {
       }
 
       val hits =
-        assertNotNull(it.state.currentMapAttachment)
-          .queryRenderedFeaturesByLayer(
+        assertNotNull(it.state.currentMapAttachment).afterViewport { session ->
+          session.queryRenderedFeaturesByLayer(
             Center,
             setOf(
               FeatureQuery("front-fill", 0.dp),
@@ -235,6 +232,7 @@ class MapQueryTest {
               FeatureQuery("no-such-layer", 0.dp),
             ),
           )
+        }
 
       assertEquals(setOf("front"), hits.getValue(FeatureQuery("front-fill", 0.dp)).names())
       assertEquals(setOf("back"), hits.getValue(FeatureQuery("back-fill", 0.dp)).names())
@@ -265,13 +263,12 @@ class MapQueryTest {
           }
         }
       }
-      val loadedStyle = mutableStateOf(it.style)
       val dispatcher =
         FeatureClickDispatcher(
-          { it.state.captureClickTarget(loadedStyle) },
-          mutableStateOf<State<StyleSnapshot?>>(mutableStateOf(null)),
-          mutableStateOf(interactions),
-          mutableStateOf(GestureOptions.Standard),
+          { it.state.captureClickTarget() },
+          { null },
+          { interactions },
+          { GestureOptions.Standard },
         )
       val event = ClickEvent(10, Center, Position(0.0, 0.0), emptySet())
 
@@ -296,7 +293,9 @@ class MapQueryTest {
       // One batch can query the same layer with several paddings.
       val point = FeatureQuery("test-fill", 0.dp)
       val padded = FeatureQuery("test-fill", 20.dp)
-      val hits = attachment.queryRenderedFeaturesByLayer(Center, setOf(point, padded))
+      val hits = attachment.afterViewport { session ->
+        session.queryRenderedFeaturesByLayer(Center, setOf(point, padded))
+      }
 
       assertTrue(hits.getValue(point).isEmpty())
       assertEquals(setOf("west", "east"), hits.getValue(padded).names())

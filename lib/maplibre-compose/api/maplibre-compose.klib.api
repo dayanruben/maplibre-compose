@@ -926,17 +926,11 @@ sealed interface org.maplibre.compose.overlay/MapOverlayScope : androidx.compose
 }
 
 sealed interface org.maplibre.compose.source/CustomGeometrySourceHandle : org.maplibre.compose.source/SourceHandle { // org.maplibre.compose.source/CustomGeometrySourceHandle|null[0]
-    abstract val asMutable // org.maplibre.compose.source/CustomGeometrySourceHandle.asMutable|{}asMutable[0]
-        abstract fun <get-asMutable>(): org.maplibre.compose.source/MutableCustomGeometrySourceHandle? // org.maplibre.compose.source/CustomGeometrySourceHandle.asMutable.<get-asMutable>|<get-asMutable>(){}[0]
-
     abstract fun invalidateBounds(org.maplibre.spatialk.geojson/BoundingBox) // org.maplibre.compose.source/CustomGeometrySourceHandle.invalidateBounds|invalidateBounds(org.maplibre.spatialk.geojson.BoundingBox){}[0]
     abstract fun invalidateTile(org.maplibre.compose.source/TileCoordinate) // org.maplibre.compose.source/CustomGeometrySourceHandle.invalidateTile|invalidateTile(org.maplibre.compose.source.TileCoordinate){}[0]
 }
 
 sealed interface org.maplibre.compose.source/CustomVectorTileSourceHandle : org.maplibre.compose.source/VectorTileSourceHandle { // org.maplibre.compose.source/CustomVectorTileSourceHandle|null[0]
-    abstract val asMutable // org.maplibre.compose.source/CustomVectorTileSourceHandle.asMutable|{}asMutable[0]
-        abstract fun <get-asMutable>(): org.maplibre.compose.source/MutableCustomVectorTileSourceHandle? // org.maplibre.compose.source/CustomVectorTileSourceHandle.asMutable.<get-asMutable>|<get-asMutable>(){}[0]
-
     abstract fun invalidateBounds(org.maplibre.spatialk.geojson/BoundingBox) // org.maplibre.compose.source/CustomVectorTileSourceHandle.invalidateBounds|invalidateBounds(org.maplibre.spatialk.geojson.BoundingBox){}[0]
     abstract fun invalidateTile(org.maplibre.compose.source/TileCoordinate) // org.maplibre.compose.source/CustomVectorTileSourceHandle.invalidateTile|invalidateTile(org.maplibre.compose.source.TileCoordinate){}[0]
 }
@@ -1001,10 +995,6 @@ sealed interface org.maplibre.compose.source/ImageSourceHandle : org.maplibre.co
         abstract fun <get-asMutable>(): org.maplibre.compose.source/MutableImageSourceHandle? // org.maplibre.compose.source/ImageSourceHandle.asMutable.<get-asMutable>|<get-asMutable>(){}[0]
 }
 
-sealed interface org.maplibre.compose.source/MutableCustomGeometrySourceHandle : org.maplibre.compose.source/CustomGeometrySourceHandle, org.maplibre.compose.source/MutableSourceHandle // org.maplibre.compose.source/MutableCustomGeometrySourceHandle|null[0]
-
-sealed interface org.maplibre.compose.source/MutableCustomVectorTileSourceHandle : org.maplibre.compose.source/CustomVectorTileSourceHandle, org.maplibre.compose.source/MutableVectorTileSourceHandle // org.maplibre.compose.source/MutableCustomVectorTileSourceHandle|null[0]
-
 sealed interface org.maplibre.compose.source/MutableGeoJsonSourceHandle : org.maplibre.compose.source/GeoJsonSourceHandle, org.maplibre.compose.source/MutableSourceHandle { // org.maplibre.compose.source/MutableGeoJsonSourceHandle|null[0]
     abstract fun setData(org.maplibre.compose.source/GeoJsonData) // org.maplibre.compose.source/MutableGeoJsonSourceHandle.setData|setData(org.maplibre.compose.source.GeoJsonData){}[0]
 }
@@ -1015,15 +1005,9 @@ sealed interface org.maplibre.compose.source/MutableImageSourceHandle : org.mapl
     abstract fun setUri(kotlin/String) // org.maplibre.compose.source/MutableImageSourceHandle.setUri|setUri(kotlin.String){}[0]
 }
 
-sealed interface org.maplibre.compose.source/MutableRasterDemTileSourceHandle : org.maplibre.compose.source/MutableSourceHandle, org.maplibre.compose.source/RasterDemTileSourceHandle // org.maplibre.compose.source/MutableRasterDemTileSourceHandle|null[0]
-
-sealed interface org.maplibre.compose.source/MutableRasterTileSourceHandle : org.maplibre.compose.source/MutableSourceHandle, org.maplibre.compose.source/RasterTileSourceHandle // org.maplibre.compose.source/MutableRasterTileSourceHandle|null[0]
-
 sealed interface org.maplibre.compose.source/MutableSourceHandle : org.maplibre.compose.source/SourceHandle { // org.maplibre.compose.source/MutableSourceHandle|null[0]
-    abstract fun remove() // org.maplibre.compose.source/MutableSourceHandle.remove|remove(){}[0]
+    abstract suspend fun remove() // org.maplibre.compose.source/MutableSourceHandle.remove|remove(){}[0]
 }
-
-sealed interface org.maplibre.compose.source/MutableVectorTileSourceHandle : org.maplibre.compose.source/MutableSourceHandle, org.maplibre.compose.source/VectorTileSourceHandle // org.maplibre.compose.source/MutableVectorTileSourceHandle|null[0]
 
 sealed interface org.maplibre.compose.source/PromoteId { // org.maplibre.compose.source/PromoteId|null[0]
     final class BySourceLayer : org.maplibre.compose.source/PromoteId { // org.maplibre.compose.source/PromoteId.BySourceLayer|null[0]
@@ -1053,15 +1037,9 @@ sealed interface org.maplibre.compose.source/PromoteId { // org.maplibre.compose
     }
 }
 
-sealed interface org.maplibre.compose.source/RasterDemTileSourceHandle : org.maplibre.compose.source/SourceHandle { // org.maplibre.compose.source/RasterDemTileSourceHandle|null[0]
-    abstract val asMutable // org.maplibre.compose.source/RasterDemTileSourceHandle.asMutable|{}asMutable[0]
-        abstract fun <get-asMutable>(): org.maplibre.compose.source/MutableRasterDemTileSourceHandle? // org.maplibre.compose.source/RasterDemTileSourceHandle.asMutable.<get-asMutable>|<get-asMutable>(){}[0]
-}
+sealed interface org.maplibre.compose.source/RasterDemTileSourceHandle : org.maplibre.compose.source/SourceHandle // org.maplibre.compose.source/RasterDemTileSourceHandle|null[0]
 
-sealed interface org.maplibre.compose.source/RasterTileSourceHandle : org.maplibre.compose.source/SourceHandle { // org.maplibre.compose.source/RasterTileSourceHandle|null[0]
-    abstract val asMutable // org.maplibre.compose.source/RasterTileSourceHandle.asMutable|{}asMutable[0]
-        abstract fun <get-asMutable>(): org.maplibre.compose.source/MutableRasterTileSourceHandle? // org.maplibre.compose.source/RasterTileSourceHandle.asMutable.<get-asMutable>|<get-asMutable>(){}[0]
-}
+sealed interface org.maplibre.compose.source/RasterTileSourceHandle : org.maplibre.compose.source/SourceHandle // org.maplibre.compose.source/RasterTileSourceHandle|null[0]
 
 sealed interface org.maplibre.compose.source/SourceHandle { // org.maplibre.compose.source/SourceHandle|null[0]
     abstract val asMutable // org.maplibre.compose.source/SourceHandle.asMutable|{}asMutable[0]
@@ -1073,9 +1051,6 @@ sealed interface org.maplibre.compose.source/SourceHandle { // org.maplibre.comp
 }
 
 sealed interface org.maplibre.compose.source/VectorTileSourceHandle : org.maplibre.compose.source/SourceHandle { // org.maplibre.compose.source/VectorTileSourceHandle|null[0]
-    abstract val asMutable // org.maplibre.compose.source/VectorTileSourceHandle.asMutable|{}asMutable[0]
-        abstract fun <get-asMutable>(): org.maplibre.compose.source/MutableVectorTileSourceHandle? // org.maplibre.compose.source/VectorTileSourceHandle.asMutable.<get-asMutable>|<get-asMutable>(){}[0]
-
     abstract fun removeFeatureState(kotlin/String, kotlin/String, kotlin/String? = ...) // org.maplibre.compose.source/VectorTileSourceHandle.removeFeatureState|removeFeatureState(kotlin.String;kotlin.String;kotlin.String?){}[0]
     abstract fun resetFeatureStates(kotlin/String) // org.maplibre.compose.source/VectorTileSourceHandle.resetFeatureStates|resetFeatureStates(kotlin.String){}[0]
     abstract fun setFeatureState(kotlin/String, kotlin/String, kotlinx.serialization.json/JsonObject) // org.maplibre.compose.source/VectorTileSourceHandle.setFeatureState|setFeatureState(kotlin.String;kotlin.String;kotlinx.serialization.json.JsonObject){}[0]
@@ -1121,7 +1096,7 @@ sealed interface org.maplibre.compose.style/BaseStyle { // org.maplibre.compose.
 }
 
 sealed interface org.maplibre.compose.style/MutableStyleImageHandle : org.maplibre.compose.style/StyleImageHandle { // org.maplibre.compose.style/MutableStyleImageHandle|null[0]
-    abstract fun remove() // org.maplibre.compose.style/MutableStyleImageHandle.remove|remove(){}[0]
+    abstract suspend fun remove() // org.maplibre.compose.style/MutableStyleImageHandle.remove|remove(){}[0]
 }
 
 sealed interface org.maplibre.compose.style/StyleImageHandle { // org.maplibre.compose.style/StyleImageHandle|null[0]
@@ -4190,14 +4165,9 @@ final class org.maplibre.compose.style/StyleSources : kotlin.collections/Iterabl
     final fun get(org.maplibre.compose.source/VectorTileSource): org.maplibre.compose.source/VectorTileSourceHandle? // org.maplibre.compose.style/StyleSources.get|get(org.maplibre.compose.source.VectorTileSource){}[0]
     final fun iterator(): kotlin.collections/Iterator<org.maplibre.compose.source/SourceHandle> // org.maplibre.compose.style/StyleSources.iterator|iterator(){}[0]
     final fun toString(): kotlin/String // org.maplibre.compose.style/StyleSources.toString|toString(){}[0]
-    final suspend fun add(org.maplibre.compose.source/CustomGeometrySource): org.maplibre.compose.source/MutableCustomGeometrySourceHandle? // org.maplibre.compose.style/StyleSources.add|add(org.maplibre.compose.source.CustomGeometrySource){}[0]
-    final suspend fun add(org.maplibre.compose.source/CustomVectorTileSource): org.maplibre.compose.source/MutableCustomVectorTileSourceHandle? // org.maplibre.compose.style/StyleSources.add|add(org.maplibre.compose.source.CustomVectorTileSource){}[0]
     final suspend fun add(org.maplibre.compose.source/GeoJsonSource): org.maplibre.compose.source/MutableGeoJsonSourceHandle? // org.maplibre.compose.style/StyleSources.add|add(org.maplibre.compose.source.GeoJsonSource){}[0]
     final suspend fun add(org.maplibre.compose.source/ImageSource): org.maplibre.compose.source/MutableImageSourceHandle? // org.maplibre.compose.style/StyleSources.add|add(org.maplibre.compose.source.ImageSource){}[0]
-    final suspend fun add(org.maplibre.compose.source/RasterDemTileSource): org.maplibre.compose.source/MutableRasterDemTileSourceHandle? // org.maplibre.compose.style/StyleSources.add|add(org.maplibre.compose.source.RasterDemTileSource){}[0]
-    final suspend fun add(org.maplibre.compose.source/RasterTileSource): org.maplibre.compose.source/MutableRasterTileSourceHandle? // org.maplibre.compose.style/StyleSources.add|add(org.maplibre.compose.source.RasterTileSource){}[0]
     final suspend fun add(org.maplibre.compose.source/Source): org.maplibre.compose.source/MutableSourceHandle? // org.maplibre.compose.style/StyleSources.add|add(org.maplibre.compose.source.Source){}[0]
-    final suspend fun add(org.maplibre.compose.source/VectorTileSource): org.maplibre.compose.source/MutableVectorTileSourceHandle? // org.maplibre.compose.style/StyleSources.add|add(org.maplibre.compose.source.VectorTileSource){}[0]
 }
 
 final class org.maplibre.compose.style/StyleTerrain { // org.maplibre.compose.style/StyleTerrain|null[0]
@@ -5185,19 +5155,6 @@ final val org.maplibre.compose.generated/org_maplibre_compose_generated_Res_draw
 final val org.maplibre.compose.generated/org_maplibre_compose_generated_Res_font$stableprop // org.maplibre.compose.generated/org_maplibre_compose_generated_Res_font$stableprop|#static{}org_maplibre_compose_generated_Res_font$stableprop[0]
 final val org.maplibre.compose.generated/org_maplibre_compose_generated_Res_plurals$stableprop // org.maplibre.compose.generated/org_maplibre_compose_generated_Res_plurals$stableprop|#static{}org_maplibre_compose_generated_Res_plurals$stableprop[0]
 final val org.maplibre.compose.generated/org_maplibre_compose_generated_Res_string$stableprop // org.maplibre.compose.generated/org_maplibre_compose_generated_Res_string$stableprop|#static{}org_maplibre_compose_generated_Res_string$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanDown$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanDown$stableprop|#static{}org_maplibre_compose_interaction_internal_CameraAction_PanDown$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanLeft$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanLeft$stableprop|#static{}org_maplibre_compose_interaction_internal_CameraAction_PanLeft$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanRight$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanRight$stableprop|#static{}org_maplibre_compose_interaction_internal_CameraAction_PanRight$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanUp$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanUp$stableprop|#static{}org_maplibre_compose_interaction_internal_CameraAction_PanUp$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PitchDown$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PitchDown$stableprop|#static{}org_maplibre_compose_interaction_internal_CameraAction_PitchDown$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PitchUp$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PitchUp$stableprop|#static{}org_maplibre_compose_interaction_internal_CameraAction_PitchUp$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_RotateLeft$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_RotateLeft$stableprop|#static{}org_maplibre_compose_interaction_internal_CameraAction_RotateLeft$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_RotateRight$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_RotateRight$stableprop|#static{}org_maplibre_compose_interaction_internal_CameraAction_RotateRight$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_ZoomIn$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_ZoomIn$stableprop|#static{}org_maplibre_compose_interaction_internal_CameraAction_ZoomIn$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_ZoomOut$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_ZoomOut$stableprop|#static{}org_maplibre_compose_interaction_internal_CameraAction_ZoomOut$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Back$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Back$stableprop|#static{}org_maplibre_compose_interaction_internal_FocusAction_Back$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Disengage$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Disengage$stableprop|#static{}org_maplibre_compose_interaction_internal_FocusAction_Disengage$stableprop[0]
-final val org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Engage$stableprop // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Engage$stableprop|#static{}org_maplibre_compose_interaction_internal_FocusAction_Engage$stableprop[0]
 final val org.maplibre.compose.interaction/org_maplibre_compose_interaction_AxisGestureOptions$stableprop // org.maplibre.compose.interaction/org_maplibre_compose_interaction_AxisGestureOptions$stableprop|#static{}org_maplibre_compose_interaction_AxisGestureOptions$stableprop[0]
 final val org.maplibre.compose.interaction/org_maplibre_compose_interaction_AxisGestureOptions_Builder$stableprop // org.maplibre.compose.interaction/org_maplibre_compose_interaction_AxisGestureOptions_Builder$stableprop|#static{}org_maplibre_compose_interaction_AxisGestureOptions_Builder$stableprop[0]
 final val org.maplibre.compose.interaction/org_maplibre_compose_interaction_BoxZoomGestureOptions$stableprop // org.maplibre.compose.interaction/org_maplibre_compose_interaction_BoxZoomGestureOptions$stableprop|#static{}org_maplibre_compose_interaction_BoxZoomGestureOptions$stableprop[0]
@@ -5282,7 +5239,6 @@ final val org.maplibre.compose.logging/org_maplibre_compose_logging_MapLogSource
 final val org.maplibre.compose.logging/org_maplibre_compose_logging_MapLogging$stableprop // org.maplibre.compose.logging/org_maplibre_compose_logging_MapLogging$stableprop|#static{}org_maplibre_compose_logging_MapLogging$stableprop[0]
 final val org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_AwaitUpdate$stableprop // org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_AwaitUpdate$stableprop|#static{}org_maplibre_compose_map_internal_FrameResult_AwaitUpdate$stableprop[0]
 final val org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_Rendered$stableprop // org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_Rendered$stableprop|#static{}org_maplibre_compose_map_internal_FrameResult_Rendered$stableprop[0]
-final val org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_RetryNextFrame$stableprop // org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_RetryNextFrame$stableprop|#static{}org_maplibre_compose_map_internal_FrameResult_RetryNextFrame$stableprop[0]
 final val org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_MapFrameAcquisition_Acquired$stableprop // org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_MapFrameAcquisition_Acquired$stableprop|#static{}org_maplibre_compose_map_internal_MapFrameAcquisition_Acquired$stableprop[0]
 final val org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_MapFrameAcquisition_NotReady$stableprop // org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_MapFrameAcquisition_NotReady$stableprop|#static{}org_maplibre_compose_map_internal_MapFrameAcquisition_NotReady$stableprop[0]
 final val org.maplibre.compose.map/LocalMapState // org.maplibre.compose.map/LocalMapState|{}LocalMapState[0]
@@ -5641,19 +5597,6 @@ final fun org.maplibre.compose.generated/org_maplibre_compose_generated_Res_draw
 final fun org.maplibre.compose.generated/org_maplibre_compose_generated_Res_font$stableprop_getter(): kotlin/Int // org.maplibre.compose.generated/org_maplibre_compose_generated_Res_font$stableprop_getter|org_maplibre_compose_generated_Res_font$stableprop_getter(){}[0]
 final fun org.maplibre.compose.generated/org_maplibre_compose_generated_Res_plurals$stableprop_getter(): kotlin/Int // org.maplibre.compose.generated/org_maplibre_compose_generated_Res_plurals$stableprop_getter|org_maplibre_compose_generated_Res_plurals$stableprop_getter(){}[0]
 final fun org.maplibre.compose.generated/org_maplibre_compose_generated_Res_string$stableprop_getter(): kotlin/Int // org.maplibre.compose.generated/org_maplibre_compose_generated_Res_string$stableprop_getter|org_maplibre_compose_generated_Res_string$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanDown$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanDown$stableprop_getter|org_maplibre_compose_interaction_internal_CameraAction_PanDown$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanLeft$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanLeft$stableprop_getter|org_maplibre_compose_interaction_internal_CameraAction_PanLeft$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanRight$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanRight$stableprop_getter|org_maplibre_compose_interaction_internal_CameraAction_PanRight$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanUp$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PanUp$stableprop_getter|org_maplibre_compose_interaction_internal_CameraAction_PanUp$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PitchDown$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PitchDown$stableprop_getter|org_maplibre_compose_interaction_internal_CameraAction_PitchDown$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PitchUp$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_PitchUp$stableprop_getter|org_maplibre_compose_interaction_internal_CameraAction_PitchUp$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_RotateLeft$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_RotateLeft$stableprop_getter|org_maplibre_compose_interaction_internal_CameraAction_RotateLeft$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_RotateRight$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_RotateRight$stableprop_getter|org_maplibre_compose_interaction_internal_CameraAction_RotateRight$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_ZoomIn$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_ZoomIn$stableprop_getter|org_maplibre_compose_interaction_internal_CameraAction_ZoomIn$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_ZoomOut$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_CameraAction_ZoomOut$stableprop_getter|org_maplibre_compose_interaction_internal_CameraAction_ZoomOut$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Back$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Back$stableprop_getter|org_maplibre_compose_interaction_internal_FocusAction_Back$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Disengage$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Disengage$stableprop_getter|org_maplibre_compose_interaction_internal_FocusAction_Disengage$stableprop_getter(){}[0]
-final fun org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Engage$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction.internal/org_maplibre_compose_interaction_internal_FocusAction_Engage$stableprop_getter|org_maplibre_compose_interaction_internal_FocusAction_Engage$stableprop_getter(){}[0]
 final fun org.maplibre.compose.interaction/org_maplibre_compose_interaction_AxisGestureOptions$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction/org_maplibre_compose_interaction_AxisGestureOptions$stableprop_getter|org_maplibre_compose_interaction_AxisGestureOptions$stableprop_getter(){}[0]
 final fun org.maplibre.compose.interaction/org_maplibre_compose_interaction_AxisGestureOptions_Builder$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction/org_maplibre_compose_interaction_AxisGestureOptions_Builder$stableprop_getter|org_maplibre_compose_interaction_AxisGestureOptions_Builder$stableprop_getter(){}[0]
 final fun org.maplibre.compose.interaction/org_maplibre_compose_interaction_BoxZoomGestureOptions$stableprop_getter(): kotlin/Int // org.maplibre.compose.interaction/org_maplibre_compose_interaction_BoxZoomGestureOptions$stableprop_getter|org_maplibre_compose_interaction_BoxZoomGestureOptions$stableprop_getter(){}[0]
@@ -5749,7 +5692,6 @@ final fun org.maplibre.compose.logging/org_maplibre_compose_logging_MapLogSource
 final fun org.maplibre.compose.logging/org_maplibre_compose_logging_MapLogging$stableprop_getter(): kotlin/Int // org.maplibre.compose.logging/org_maplibre_compose_logging_MapLogging$stableprop_getter|org_maplibre_compose_logging_MapLogging$stableprop_getter(){}[0]
 final fun org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_AwaitUpdate$stableprop_getter(): kotlin/Int // org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_AwaitUpdate$stableprop_getter|org_maplibre_compose_map_internal_FrameResult_AwaitUpdate$stableprop_getter(){}[0]
 final fun org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_Rendered$stableprop_getter(): kotlin/Int // org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_Rendered$stableprop_getter|org_maplibre_compose_map_internal_FrameResult_Rendered$stableprop_getter(){}[0]
-final fun org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_RetryNextFrame$stableprop_getter(): kotlin/Int // org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_FrameResult_RetryNextFrame$stableprop_getter|org_maplibre_compose_map_internal_FrameResult_RetryNextFrame$stableprop_getter(){}[0]
 final fun org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_MapFrameAcquisition_Acquired$stableprop_getter(): kotlin/Int // org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_MapFrameAcquisition_Acquired$stableprop_getter|org_maplibre_compose_map_internal_MapFrameAcquisition_Acquired$stableprop_getter(){}[0]
 final fun org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_MapFrameAcquisition_NotReady$stableprop_getter(): kotlin/Int // org.maplibre.compose.map.internal/org_maplibre_compose_map_internal_MapFrameAcquisition_NotReady$stableprop_getter|org_maplibre_compose_map_internal_MapFrameAcquisition_NotReady$stableprop_getter(){}[0]
 final fun org.maplibre.compose.map/MaplibreMap(androidx.compose.ui/Modifier?, org.maplibre.compose.map/MapState?, androidx.compose.foundation.layout/PaddingValues?, org.maplibre.compose.camera/CameraConstraints?, org.maplibre.compose.map/RenderOptions?, org.maplibre.compose.interaction/GestureOptions?, org.maplibre.compose.interaction/MapInteractions?, org.maplibre.compose.map/MapUiOptions?, kotlin/Function3<org.maplibre.compose.overlay/MapOverlayScope, androidx.compose.runtime/Composer, kotlin/Int, kotlin/Unit>?, androidx.compose.runtime/Composer?, kotlin/Int, kotlin/Int) // org.maplibre.compose.map/MaplibreMap|MaplibreMap(androidx.compose.ui.Modifier?;org.maplibre.compose.map.MapState?;androidx.compose.foundation.layout.PaddingValues?;org.maplibre.compose.camera.CameraConstraints?;org.maplibre.compose.map.RenderOptions?;org.maplibre.compose.interaction.GestureOptions?;org.maplibre.compose.interaction.MapInteractions?;org.maplibre.compose.map.MapUiOptions?;kotlin.Function3<org.maplibre.compose.overlay.MapOverlayScope,androidx.compose.runtime.Composer,kotlin.Int,kotlin.Unit>?;androidx.compose.runtime.Composer?;kotlin.Int;kotlin.Int){}[0]

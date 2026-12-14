@@ -72,8 +72,6 @@ internal interface MapHostSession {
   /** Logical host closure rejects a delayed surface offer before physical teardown finishes. */
   val isClosed: Boolean
 
-  val backends: RenderBackendPair
-
   /**
    * Whether the host draws the frames it schedules. A paused host draws none, so the session gets
    * no frame demands until the host asks for a frame again.
@@ -178,9 +176,6 @@ internal interface MapHost : AutoCloseable {
     action()
     return true
   }
-
-  /** Queues a platform transaction that must precede the window draw. */
-  fun present(destination: MapDestination) {}
 
   /**
    * Draws the texture in [slot] of [target] at [destination], clipped in the Compose scene, and

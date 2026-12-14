@@ -129,6 +129,7 @@ kotlin {
       api(libs.lifecycle.runtime.compose)
       api(libs.kotlinx.coroutines.core)
       implementation(libs.kotlinx.atomicfu)
+      implementation(libs.regionalPreferences)
       api(libs.kotlinx.io.core)
       api(libs.spatialk.geojson)
       api(libs.spatialk.units)
@@ -158,6 +159,11 @@ kotlin {
       dependsOn(nonWebMain)
       androidMain.get().dependsOn(this)
       jvmMain.dependsOn(this)
+    }
+
+    androidMain.dependencies {
+      // Android has one runtime, with the Vulkan and OpenGL ES backends, so apps don't add it.
+      runtimeOnly(libs.maplibre.nativeFfi.runtime)
     }
 
     appleMain {
@@ -248,6 +254,16 @@ kotlin {
       implementation(libs.androidx.composeUi.testManifest)
       // The shared device-test render driver targets OpenGL.
       implementation(libs.maplibre.nativeFfi.runtime)
+    }
+  }
+}
+
+// Apps can add a desktop runtime without a version: these constraints give it the library's
+// version, and raise one that names an older version.
+dependencies {
+  constraints {
+    DesktopHostPlatform.entries.forEach {
+      add("jvmMainRuntimeOnly", "$group:${it.runtimeArtifactId}:$version")
     }
   }
 }
