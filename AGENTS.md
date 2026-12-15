@@ -45,6 +45,12 @@ every target, including iOS release frameworks, and can exhaust memory.
 - Documentation: `mise run build:docs` or `mise run //docs:dev`. These tasks
   supply versions derived from Git tags; direct Gradle builds use placeholders.
 
+On Windows, a Gradle daemon that a piped command starts keeps the pipe open, so
+the pipeline never ends
+([gradle/gradle#3987](https://github.com/gradle/gradle/issues/3987)). Redirect
+Gradle output to a file instead of piping it into `tail`, `Select-Object`, or
+similar.
+
 Checks, tests, and demo launches use local, disposable state. Run the ones a
 change needs without asking first.
 
@@ -64,7 +70,8 @@ that desktop, Android, iOS, and macOS share and the browser doesn't.
   it. Android host and device tests live in `androidHostTest` and
   `androidDeviceTest`.
 - Browser tests run real maps in Chromium, Firefox, and WebKit through Kotlin's
-  Playwright runner. `mise run test:js` installs the browsers and their Linux
+  Playwright runner; Windows hosts skip WebKit, whose build there lacks
+  `OffscreenCanvas`. `mise run test:js` installs the browsers and their Linux
   system dependencies. Kotlin/Wasm tests use Karma with Chromium through
   `mise run test:wasm`, because Kotlin’s Playwright runner does not support Wasm
   yet.
@@ -78,10 +85,16 @@ that desktop, Android, iOS, and macOS share and the browser doesn't.
 - Dependency, plugin, Android SDK, and JVM versions belong in
   `gradle/libs.versions.toml`. `gradle.properties` holds build switches and
   placeholder release versions.
-- `.mise/bin/version-args` derives version flags from `vMAJOR.MINOR.PATCH` tags
-  when available and uses the committed placeholders in tagless compatibility
-  checkouts. Release mode still requires an exact tag. Keep Git access in mise
-  tasks and scripts.
+- `.mise/bin/version-args` derives published versions from `vMAJOR.MINOR.PATCH`
+  tags and passes them to Gradle, so Gradle configuration does not depend on the
+  checkout's Git state. Keep Git access in mise tasks and scripts.
+- The `org.maplibre.compose` Gradle plugin is published from
+  `lib/maplibre-compose-gradle-plugin`. `buildSrc` compiles the same sources, so
+  that `:lib:location` and `:demo-app:common` apply the plugin they ship. Both
+  compile Gradle `Action` lambdas with a receiver.
+- `maplibre-mlnRs` in the catalog is the mln-rs commit inside the pinned
+  `maplibre-native-ffi` release. The plugin crates' `Cargo.toml` files name the
+  same commit, and the build fails when a crate's `Cargo.lock` differs.
 - CI jobs call mise tasks, so a job's command lives in its task. Workflows and
   composite actions pin each third-party action to a commit SHA with a
   `# version` comment, the same pin everywhere it is used;

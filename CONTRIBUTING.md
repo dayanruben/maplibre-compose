@@ -35,10 +35,17 @@ Some tools stay outside `mise install`:
 - **Vulkan:** on Linux and Windows, the desktop tests drive a real GPU through a
   headless Vulkan device and fail on a host without one. macOS tests render with
   Metal.
+- **MSVC build tools:** `mise install` installs the Rust toolchain that
+  `rust-toolchain.toml` pins, which builds the map plugin crates in
+  `lib/location/plugin` and `demo-app/common/plugin`. On Windows, Rust links
+  with the MSVC tools from the Visual Studio Build Tools' **Desktop development
+  with C++** workload.
+- **Git for Windows:** mise runs tasks in its Git Bash, so run them from any
+  shell.
 
 Every platform uses the published
 [`maplibre-native-ffi`](https://github.com/maplibre/maplibre-native-ffi)
-bindings, so the build needs no C++ toolchain. The
+bindings, so the build needs no C++ compiler. The
 [benchmark guide](benchmarks/README.md) covers performance measurements.
 
 ## Check changes by hand
