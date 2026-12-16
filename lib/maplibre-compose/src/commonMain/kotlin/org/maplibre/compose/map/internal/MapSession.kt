@@ -25,10 +25,11 @@ import org.maplibre.compose.ExperimentalMaplibreComposeApi
 import org.maplibre.compose.camera.CameraAnchor
 import org.maplibre.compose.camera.CameraAnimation
 import org.maplibre.compose.camera.CameraConstraints
+import org.maplibre.compose.camera.CameraFit
+import org.maplibre.compose.camera.CameraMotion
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.camera.CameraProjection
 import org.maplibre.compose.camera.CameraUpdate
-import org.maplibre.compose.camera.DpPadding
 import org.maplibre.compose.camera.internal.CameraCommandGuard
 import org.maplibre.compose.camera.internal.CameraInputToken
 import org.maplibre.compose.camera.resolveScreenPoint
@@ -38,6 +39,7 @@ import org.maplibre.compose.interaction.internal.CameraComponent
 import org.maplibre.compose.interaction.internal.GestureInputTarget
 import org.maplibre.compose.interaction.internal.GestureSlops
 import org.maplibre.compose.interaction.internal.toFfi
+import org.maplibre.compose.interaction.internal.toFfiCameraFeel
 import org.maplibre.compose.internal.withRedactedUrls
 import org.maplibre.compose.logging.internal.MapLog
 import org.maplibre.compose.map.MapEvent
@@ -84,6 +86,7 @@ import org.maplibre.nativeffi.MaplibreException
 import org.maplibre.nativeffi.RenderedFeature
 import org.maplibre.nativeffi.RenderedQueryGeometry
 import org.maplibre.nativeffi.RuntimeEvent
+import org.maplibre.nativeffi.RuntimeEventCameraNotch
 import org.maplibre.nativeffi.RuntimeEventFlag
 import org.maplibre.nativeffi.RuntimeEventPayload
 import org.maplibre.nativeffi.RuntimeEventType
@@ -99,6 +102,8 @@ import org.maplibre.spatialk.geojson.toJson
 /** The events [MapSession.handleEvent] consumes. */
 private val HandledMapEvents: RuntimeEventFlag =
   RuntimeEventFlag.MAP_IDLE or
+    RuntimeEventFlag.MAP_CAMERA_NOTCH or
+    RuntimeEventFlag.MAP_CAMERA_MOTION_CHANGED or
     RuntimeEventFlag.MAP_SOURCE_CHANGED or
     RuntimeEventFlag.MAP_CAMERA_WILL_CHANGE or
     RuntimeEventFlag.MAP_CAMERA_IS_CHANGING or
@@ -154,10 +159,6 @@ internal class MapSession(
 
   private val viewport = MapViewport()
 
-  /** Test seam: the viewport cache owned by this session. */
-  internal val viewportForTest: MapViewport
-    get() = viewport
-
   internal val presentation: MapPresentationController =
     createPresentationController(
       backend = backend,
@@ -169,20 +170,12 @@ internal class MapSession(
           val map = map ?: return@postToMain
           if (isClosing || !presentationActive) return@postToMain
           viewport.attach(map)
-          cameraTransitions.viewportChanged(viewport.size)
-          applyViewportInsets(map)
           lifecycleAuthority.attachments.synchronizeCamera(this)
         }
       },
     )
 
-  private val cameraTransitions =
-    CameraTransitions(
-      postToMain = owner::postToMain,
-      onRest = {
-        if (presentationActive) lifecycleAuthority.attachments.synchronizeCameraMotion(this)
-      },
-    )
+  private val cameraTransitions = CameraTransitions(owner::postToMain)
 
   internal val canPresentFrames: Boolean
     get() = styleLoadTracker.presentation != StylePresentation.Hidden
@@ -202,16 +195,13 @@ internal class MapSession(
 
   /** What the recognizer's options were last made from. */
   private var gestureOptionsSource: Pair<GestureOptions, GestureSlops?>? = null
+
+  /** What the map's camera feel options were last made from. */
+  private var cameraFeelSource: GestureOptions? = null
   private val gestureClock = TimeSource.Monotonic.markNow()
   private var lastGestureTime = 0.0
 
-  /** Whether the snapshot last reported a gesture, including its glide. Main only. */
-  private var gestureReported = false
-
   private var styleBinding: StyleBinding? = null
-
-  /** Monotonic generation of main-thread terrain writes, guarding async clears and readbacks. */
-  private var terrainStateGeneration = 0L
 
   /**
    * Missing images that the engine reported while the current style request had no binding yet,
@@ -241,19 +231,6 @@ internal class MapSession(
         }
       },
       getScale = { scaleFactor.toFloat() },
-      onTerrainWriteStart = { enabled ->
-        val token = ++terrainStateGeneration
-        if (enabled) viewport.setTerrainActive(true)
-        token
-      },
-      onTerrainClearComplete = { token ->
-        if (token == terrainStateGeneration) viewport.setTerrainActive(false)
-      },
-      onTerrainWriteFailed = { token ->
-        if (token == terrainStateGeneration && !isClosing && this.map === map) {
-          reconcileTerrainState(map, token)
-        }
-      },
     )
 
   @Volatile
@@ -261,7 +238,6 @@ internal class MapSession(
     private set
 
   private var cameraConstraints: CameraConstraints? = null
-  private var gestureSettings: GestureOptions = GestureOptions.Standard
   private var renderSettings: RenderOptions = RenderOptions.Standard
 
   // region host surface lifecycle
@@ -439,6 +415,7 @@ internal class MapSession(
       this@MapSession.map = created
       recognizer = created.gestureRecognizerCreate(null)
       gestureOptionsSource = null
+      cameraFeelSource = null
     } catch (error: Throwable) {
       this@MapSession.map = null
       owner.unregister(created)
@@ -447,20 +424,15 @@ internal class MapSession(
       }
       throw error
     }
-    val initialGlobePanMode =
-      gestureSettings.pan.globeMode.takeIf { it != GestureOptions.Standard.pan.globeMode }
-    val initialElasticity =
-      gestureSettings
-        .takeIf { it.elasticityDiffersFrom(GestureOptions.Standard) }
-        ?.toFfiElasticity()
+    viewport.retire()
     val initialTileLod = renderSettings.tileLod.takeIf { it != TileLodOptions.Standard }
     val initialProjection =
       renderSettings.cameraProjection.takeIf { it != CameraProjection.Perspective }
     val initialPlacementTransitions = renderSettings.placementTransitions.takeIf { !it }
+    val initialInsets = viewportInsets.takeIf { it != EdgeInsets() }
     if (
       cameraConstraints != null ||
-        initialGlobePanMode != null ||
-        initialElasticity != null ||
+        initialInsets != null ||
         initialTileLod != null ||
         initialProjection != null ||
         initialPlacementTransitions != null
@@ -468,8 +440,7 @@ internal class MapSession(
       created.applyMapOptions(
         mapOptions(
           constraints = cameraConstraints,
-          globePanMode = initialGlobePanMode,
-          elasticity = initialElasticity,
+          padding = initialInsets,
           tileLod = initialTileLod,
           cameraProjection = initialProjection,
           placementTransitions = initialPlacementTransitions,
@@ -477,7 +448,9 @@ internal class MapSession(
         projectionChanged = initialProjection != null,
       )
     }
-    viewport.prepareCamera(requestedCamera)?.let { created.discarding.updateCamera(it) }
+    requestedCamera?.let {
+      created.discarding.updateCamera(FfiCameraUpdate(camera = it.toCameraOptions()))
+    }
 
     requestedStyle?.let { applyRequestedStyle(created, it, styleLoadTracker.requestId) }
     presentation.requestRender()
@@ -523,7 +496,6 @@ internal class MapSession(
   /** Only after the map is unregistered, so events no longer visit this state. */
   private fun retireOwnerState() {
     viewport.retire()
-    if (gestureReported) reportGestureActive(false)
   }
 
   // endregion
@@ -541,19 +513,22 @@ internal class MapSession(
   /** Runs on main, as do the callbacks it makes. */
   private fun handleEvent(map: MapHandle, event: RuntimeEvent) {
     when (event.type) {
-      RuntimeEventType.MAP_IDLE -> {
-        // A glide that moves nothing raises no camera event.
-        if (gestureReported) {
-          refreshViewport(map)
-          if (!viewport.gestureInProgress) reportGestureActive(false)
-        }
-        callbacks.onEvent(this, MapEvent.Idle)
-      }
+      RuntimeEventType.MAP_IDLE -> callbacks.onEvent(this, MapEvent.Idle)
 
       RuntimeEventType.MAP_SOURCE_CHANGED -> {
         val changed = event.payload as? RuntimeEventPayload.SourceChanged ?: return
         if (styleBinding?.isLoaded == true)
           callbacks.onStyleSourcesChanged(this, changed.value.sourceId)
+      }
+
+      RuntimeEventType.MAP_CAMERA_MOTION_CHANGED -> {
+        val motion = (event.payload as? RuntimeEventPayload.CameraMotion)?.value ?: return
+        if (presentationActive) {
+          callbacks.onCameraMotionChanged(
+            this,
+            CameraMotion.of(motion.gestureInProgress, motion.transitionInProgress),
+          )
+        }
       }
 
       // A snapshot read after an event includes its transform change. Older events in the
@@ -562,28 +537,49 @@ internal class MapSession(
       RuntimeEventType.MAP_CAMERA_IS_CHANGING,
       RuntimeEventType.MAP_CAMERA_DID_CHANGE -> {
         if (event.generation > viewport.generation) refreshViewport(map)
-        // The start is reported before the gesture's first camera event, and the end after the
-        // last one of its glide.
-        val change = (event.payload as? RuntimeEventPayload.CameraChange)?.value
-        val gesturing =
-          change?.source == CameraChangeSource.GESTURE ||
-            change?.source == CameraChangeSource.MOMENTUM ||
-            viewport.gestureInProgress
-        if (gesturing && !gestureReported) reportGestureActive(true)
-        if (gesturing && presentationActive && change != null) {
-          val moved = change.parts.toCameraComponents()
-          if (moved.isNotEmpty()) callbacks.onGestureMoved(this, moved)
-        }
-        if (presentationActive) {
-          lifecycleAuthority.attachments.synchronizeCameraMotion(
-            this,
-            started = event.type == RuntimeEventType.MAP_CAMERA_WILL_CHANGE,
-          )
-          if (callbacks.hasEventSubscribers) {
-            event.toMapEvent()?.let { callbacks.onEvent(this, it) }
+        if (!presentationActive) return
+        when (val payload = event.payload) {
+          is RuntimeEventPayload.CameraChange -> {
+            val change = payload.value
+            callbacks.onCameraMotionChanged(
+              this,
+              CameraMotion.of(change.gestureInProgress, change.transitionInProgress),
+            )
+            when (event.type) {
+              RuntimeEventType.MAP_CAMERA_WILL_CHANGE ->
+                if (
+                  change.source == CameraChangeSource.GESTURE ||
+                    change.source == CameraChangeSource.MOMENTUM
+                ) {
+                  val moved = change.parts.toCameraComponents()
+                  if (moved.isNotEmpty()) callbacks.onGestureMoved(this, moved)
+                }
+              RuntimeEventType.MAP_CAMERA_DID_CHANGE ->
+                // Catching an active glide keeps gestureInProgress true across the new press,
+                // so reset start tracking when the cancelled momentum ends.
+                if (change.source == CameraChangeSource.MOMENTUM && !change.transitionInProgress) {
+                  lifecycleAuthority.attachments.gestureEnded(this)
+                }
+              else -> Unit
+            }
           }
+          is RuntimeEventPayload.CameraMotion -> {
+            val motion = payload.value
+            callbacks.onCameraMotionChanged(
+              this,
+              CameraMotion.of(motion.gestureInProgress, motion.transitionInProgress),
+            )
+          }
+          else -> Unit
         }
-        if (!gesturing && gestureReported) reportGestureActive(false)
+        if (callbacks.hasEventSubscribers) {
+          event.toMapEvent()?.let { callbacks.onEvent(this, it) }
+        }
+      }
+
+      RuntimeEventType.MAP_CAMERA_NOTCH -> {
+        val notch = (event.payload as? RuntimeEventPayload.CameraNotch)?.value ?: return
+        if (presentationActive) onCameraNotch?.invoke(notch)
       }
 
       RuntimeEventType.MAP_RENDER_FRAME_FINISHED ->
@@ -611,15 +607,8 @@ internal class MapSession(
     }
   }
 
-  private fun applyViewportInsets(map: MapHandle) {
-    val update = viewport.applyInsets { cameraTransitions.cancelAnchor() } ?: return
-    map.discarding.updateCamera(update)
-  }
-
   private fun refreshViewport(map: MapHandle) {
-    val previousSize = viewport.size
     if (!viewport.refresh(map)) return
-    if (viewport.size != previousSize) cameraTransitions.viewportChanged(viewport.size)
     if (presentationActive && viewport.hasViewport)
       lifecycleAuthority.attachments.synchronizeCamera(this)
   }
@@ -726,7 +715,6 @@ internal class MapSession(
       }
       // Reading the loaded style suspends, and the images it misses meanwhile still wait for the
       // binding, so the load stays pending until the binding exists.
-      val terrainToken = ++terrainStateGeneration
       val binding = createStyleBinding(map)
       if (loadingStyleRequest === request) loadingStyleRequest = null
       if (!isCurrentStyleRequest(request) || !styleLoadTracker.loaded(request, binding.identity)) {
@@ -735,10 +723,6 @@ internal class MapSession(
       }
       styleBinding?.invalidate()
       styleBinding = binding
-      if (terrainToken == terrainStateGeneration) {
-        viewport.setTerrainActive(binding.baseTerrain != null)
-      }
-      viewport.invalidateConverter()
       callbacks.onStyleChanged(this, binding)
       callbacks.onEvent(this, MapEvent.StyleLoaded)
       val missing = pendingMissingImages.toList()
@@ -788,84 +772,63 @@ internal class MapSession(
     requestedCamera = cameraPosition
 
     val map = map ?: return
-    val applied = viewport.cameraForAssignment(cameraPosition)
-    cameraTransitions.clearAnchor()
-    map.discarding.updateCamera(
-      FfiCameraUpdate(camera = applied.toCameraOptions(viewport.appliedViewportInsets)),
-    )
+    map.discarding.updateCamera(FfiCameraUpdate(camera = cameraPosition.toCameraOptions()))
   }
 
   fun moveCamera(update: CameraUpdate) {
     val map = map ?: return
-    if (cameraTransitions.hasAnchor) cameraTransitions.fieldsReplaced(update.fields())
     map.discarding.updateCamera(
       FfiCameraUpdate(
         mode = CameraUpdateMode.JUMP,
-        camera = update.toCameraOptions(viewport.appliedViewportInsets),
+        camera = update.toCameraOptions(),
       ),
     )
   }
 
+  /** The viewport insets that the presentation asks for, which a new map starts with. */
+  private var viewportInsets = EdgeInsets()
+
+  /** The map applies insets at once, as it does a resize, keeping the camera's center. */
   fun setViewportInsets(insets: PaddingValues) {
-    val resolved = insets.toDpPadding(layoutDirection)
-    if (!viewport.setInsets(resolved)) return
-
+    val next = insets.toDpPadding(layoutDirection).toEdgeInsets()
+    if (next == viewportInsets) return
+    viewportInsets = next
     val map = map ?: return
-    if (!viewport.hasViewport) return
-    applyViewportInsets(map)
+    map.discarding.setOptions(MapOptions(padding = next))
   }
 
-  suspend fun cameraForBounds(
-    boundingBox: BoundingBox,
-    bearing: Double,
-    pitch: Double,
-    cameraPadding: DpPadding?,
-    fitPadding: DpPadding,
-  ): CameraPosition? {
+  suspend fun cameraForBounds(boundingBox: BoundingBox, fit: CameraFit): CameraPosition? {
     val map = checkNotNull(map) { "The map became unavailable during the bounds query" }
-    val insets = viewport.appliedViewportInsets
-    return cameraForBounds(map, boundingBox, bearing, pitch, cameraPadding, fitPadding, insets)
-      ?.toCameraPosition(insets)
+    return fitCamera(map, fit) {
+        map.cameraForArea(CameraFitArea.Bounds(boundingBox.toLatLngBounds()), it).await()
+      }
+      ?.toCameraPosition()
   }
 
-  suspend fun cameraForGeometry(
-    geometry: Geometry,
-    bearing: Double,
-    pitch: Double,
-    cameraPadding: DpPadding?,
-    fitPadding: DpPadding,
-  ): CameraPosition? {
+  suspend fun cameraForGeometry(geometry: Geometry, fit: CameraFit): CameraPosition? {
     val map = checkNotNull(map) { "The map became unavailable during the geometry query" }
     val geoJson = geometry.toJson()
-    val insets = viewport.appliedViewportInsets
-    return fitCamera(map, bearing, pitch, cameraPadding, fitPadding, insets) {
+    return fitCamera(map, fit) {
         map.cameraForArea(CameraFitArea.GeometryJson(geoJson), it).await()
       }
-      ?.toCameraPosition(insets)
+      ?.toCameraPosition()
   }
 
   suspend fun cameraForCoordinates(
     coordinates: Collection<Position>,
-    bearing: Double,
-    pitch: Double,
-    cameraPadding: DpPadding?,
-    fitPadding: DpPadding,
+    fit: CameraFit,
   ): CameraPosition? {
     val map = checkNotNull(map) { "The map became unavailable during the coordinates query" }
     val latLngs = coordinates.map { it.toLatLng() }
-    val insets = viewport.appliedViewportInsets
-    return fitCamera(map, bearing, pitch, cameraPadding, fitPadding, insets) {
+    return fitCamera(map, fit) {
         map.cameraForArea(CameraFitArea.Coordinates(CameraFitCoordinates(latLngs)), it).await()
       }
-      ?.toCameraPosition(insets)
+      ?.toCameraPosition()
   }
 
   suspend fun fitCameraToBounds(
     boundingBox: BoundingBox,
-    bearing: Double,
-    pitch: Double,
-    cameraPadding: DpPadding?,
-    fitPadding: DpPadding,
+    fit: CameraFit,
     guard: CameraCommandGuard?,
   ) {
     if (guard?.isValid() == false) return
@@ -875,14 +838,13 @@ internal class MapSession(
     }
     val map = checkNotNull(map) { "The map became unavailable during the bounds fit" }
     if (guard?.isValid() == false) return
-    val fitOptions = cameraFitOptions(bearing, pitch, cameraPadding, fitPadding)
     try {
       // Returns once main has handled the command's camera events.
       owner
         .inEventOrder(
           map.fitCamera(
             area = CameraFitArea.Bounds(boundingBox.toLatLngBounds()),
-            update = CameraFitUpdate(mode = CameraUpdateMode.JUMP, fit = fitOptions),
+            update = CameraFitUpdate(mode = CameraUpdateMode.JUMP, fit = fit.toFfi()),
           ),
         )
         .await()
@@ -892,55 +854,19 @@ internal class MapSession(
     }
   }
 
-  private suspend fun cameraForBounds(
-    map: MapHandle,
-    boundingBox: BoundingBox,
-    bearing: Double,
-    pitch: Double,
-    cameraPadding: DpPadding?,
-    fitPadding: DpPadding,
-    insets: EdgeInsets = viewport.appliedViewportInsets,
-  ): CameraOptions? =
-    fitCamera(map, bearing, pitch, cameraPadding, fitPadding, insets) {
-      map
-        .cameraForArea(area = CameraFitArea.Bounds(boundingBox.toLatLngBounds()), fitOptions = it)
-        .await()
-    }
-
-  private fun cameraFitOptions(
-    bearing: Double,
-    pitch: Double,
-    cameraPadding: DpPadding?,
-    fitPadding: DpPadding,
-    insets: EdgeInsets = viewport.appliedViewportInsets,
-  ): CameraFitOptions =
-    CameraFitOptions(
-      margin = fitPadding.toEdgeInsets(),
-      padding = cameraPadding?.inside(insets),
-      bearing = bearing,
-      pitch = pitch,
-    )
-
   /**
-   * The camera that [fit] finds for the area, with [cameraPadding] inside the viewport insets as
-   * its padding, or the padding that the camera heads for when it is null, and [fitPadding] as the
-   * margin around the area. Null when the padding leaves no room for the area.
+   * The camera that [find] finds for the area with [fit]. Null when the viewport insets and the
+   * fit's margin leave no room for the area.
    */
   internal suspend fun fitCamera(
     map: MapHandle,
-    bearing: Double,
-    pitch: Double,
-    cameraPadding: DpPadding?,
-    fitPadding: DpPadding,
-    insets: EdgeInsets = viewport.appliedViewportInsets,
-    fit: suspend (CameraFitOptions) -> CameraOptions,
+    fit: CameraFit,
+    find: suspend (CameraFitOptions) -> CameraOptions,
   ): CameraOptions? {
-    val options = cameraFitOptions(bearing, pitch, cameraPadding, fitPadding, insets)
     val camera =
       try {
-        fit(options)
+        find(fit.toFfi())
       } catch (error: MaplibreException) {
-        // Padding that leaves no room for the fit.
         if (error.status != Status.INVALID_ARGUMENT) throw error
         return null
       }
@@ -957,12 +883,11 @@ internal class MapSession(
     startTransitionAwaitingRelease(
       animation.toAnimationOptions(),
       guard = guard,
-      fields = update.fields(),
     ) { map, options ->
       map.discarding.updateCamera(
         FfiCameraUpdate(
           mode = animation.updateMode,
-          camera = update.toCameraOptions(viewport.appliedViewportInsets),
+          camera = update.toCameraOptions(),
           animation = options,
         ),
       )
@@ -980,30 +905,21 @@ internal class MapSession(
     startTransitionAwaitingRelease(
       animation.toAnimationOptions(),
       guard = guard,
-      anchored = true,
-      fields =
-        buildSet {
-          if (zoom != null) add(TransitionField.Zoom)
-          if (bearing != null) add(TransitionField.Bearing)
-          if (pitch != null) add(TransitionField.Pitch)
-        },
     ) { map, options ->
       val view = map.getSnapshot().view
       val size = view.extent
       val point =
-        map.viewConverterCreate(view).use { converter ->
-          anchor.resolveScreenPoint(
-            DpSize(size.width.toInt().dp, size.height.toInt().dp),
-            centerLongitude = converter.getCamera().camera.center.longitude,
-            project = { converter.pixelsForLatLngs(listOf(it.toLatLng())).single().toDpOffset() },
-            unproject = {
-              converter
-                .latLngsForPixels(listOf(it.toScreenPoint()), wrapped = false)
-                .single()
-                .toPosition()
-            },
-          )
-        }
+        anchor.resolveScreenPoint(
+          DpSize(size.width.toInt().dp, size.height.toInt().dp),
+          centerLongitude = view.camera.center.longitude,
+          project = { map.pixelsForLatLngs(view, listOf(it.toLatLng())).single().toDpOffset() },
+          unproject = {
+            map
+              .latLngsForPixels(view, listOf(it.toScreenPoint()), wrapped = false)
+              .single()
+              .toPosition()
+          },
+        )
       map.discarding.updateCamera(
         FfiCameraUpdate(
           mode = CameraUpdateMode.EASE,
@@ -1022,17 +938,14 @@ internal class MapSession(
 
   suspend fun animateCameraToBounds(
     boundingBox: BoundingBox,
-    bearing: Double,
-    pitch: Double,
-    cameraPadding: DpPadding?,
-    fitPadding: DpPadding,
+    fit: CameraFit,
     animation: CameraAnimation,
     guard: CameraCommandGuard?,
   ) {
     check(viewport.hasViewport) {
       "A bounds animation requires the current presentation viewport"
     }
-    val fitOptions = cameraFitOptions(bearing, pitch, cameraPadding, fitPadding)
+    val fitOptions = fit.toFfi()
     val bounds = boundingBox.toLatLngBounds()
     startTransitionAwaitingRelease(animation.toAnimationOptions(), guard = guard) { target, options
       ->
@@ -1092,27 +1005,18 @@ internal class MapSession(
   private suspend fun startTransitionAwaitingRelease(
     animation: AnimationOptions,
     guard: CameraCommandGuard? = null,
-    anchored: Boolean = false,
-    fields: Set<TransitionField> = TransitionField.entries.toSet(),
     start: (MapHandle, AnimationOptions) -> Unit,
   ) {
-    var transition: CameraTransitions.Transition? = null
-    try {
-      suspendCancellableCoroutine { continuation ->
-        val release = { if (continuation.isActive) continuation.resume(Unit) }
-        val map = map
-        if (isClosing || map == null) {
-          release()
-        } else if (continuation.isActive && guard?.isValid() != false) {
-          transition =
-            cameraTransitions.start(map, animation, continuation, anchored, fields, start)
-        } else {
-          release()
-        }
+    suspendCancellableCoroutine { continuation ->
+      val release = { if (continuation.isActive) continuation.resume(Unit) }
+      val map = map
+      if (isClosing || map == null) {
+        release()
+      } else if (continuation.isActive && guard?.isValid() != false) {
+        cameraTransitions.start(map, animation, continuation, start)
+      } else {
+        release()
       }
-    } finally {
-      // The camera reports rest no earlier than the task in which the caller resumes.
-      transition?.callerLeft()
     }
   }
 
@@ -1121,17 +1025,6 @@ internal class MapSession(
 
     cameraConstraints = value
     map?.discarding?.setOptions(mapOptions(constraints = value))
-  }
-
-  fun setGestureOptions(value: GestureOptions) {
-    val previous = gestureSettings
-    gestureSettings = value
-
-    val globePanMode = value.pan.globeMode.takeIf { it != previous.pan.globeMode }
-    val elasticity = value.takeIf { it.elasticityDiffersFrom(previous) }?.toFfiElasticity()
-    if (globePanMode != null || elasticity != null) {
-      map?.discarding?.setOptions(mapOptions(globePanMode = globePanMode, elasticity = elasticity))
-    }
   }
 
   fun setRenderSettings(value: RenderOptions) {
@@ -1186,25 +1079,8 @@ internal class MapSession(
         // event.
         val _ = runCatching {
           owner.inEventOrder(map.getCamera()).invokeOnCompletion { error ->
-            if (error == null && !isClosing && this.map === map) {
-              viewport.invalidateConverter()
-              refreshViewport(map)
-            }
+            if (error == null && !isClosing && this.map === map) refreshViewport(map)
           }
-        }
-        reconcileTerrainState(map, ++terrainStateGeneration)
-      }
-    }
-  }
-
-  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-  private fun reconcileTerrainState(map: MapHandle, token: Long) {
-    val _ = runCatching {
-      val terrainQuery = owner.inEventOrder(map.getStyleRootProperty("terrain"))
-      terrainQuery.invokeOnCompletion { error ->
-        if (error == null && !isClosing && this.map === map && terrainStateGeneration == token) {
-          val raw = terrainQuery.getCompleted()
-          viewport.setTerrainActive(raw != null && raw.trim() != "null")
         }
       }
     }
@@ -1305,13 +1181,6 @@ internal class MapSession(
    */
   fun getViewport() = viewport.getViewport()
 
-  /**
-   * Whether the engine reports a camera change in progress, such as an animated transition or a
-   * gesture the engine holds. Answers from the same engine state as [getViewport], so a read made
-   * from a camera event describes the camera that event left.
-   */
-  fun isCameraMoving(): Boolean = viewport.cameraMoving || cameraTransitions.isMoving
-
   override fun positionFromScreenLocation(offset: DpOffset) =
     viewport.positionFromScreenLocation(offset)
 
@@ -1333,7 +1202,7 @@ internal class MapSession(
   override val isGestureReady: Boolean
     get() = canPresentFrames && owner.failure == null && viewport.hasViewport && recognizer != null
 
-  override val viewportSize: DpSize
+  val viewportSize: DpSize
     get() = viewport.size
 
   override fun acquireGesture(): CameraInputToken = lifecycleAuthority.gestureCamera.acquire(this)
@@ -1346,37 +1215,40 @@ internal class MapSession(
 
   override fun gestureNow(): Double = gestureClock.elapsedNow().inWholeMicroseconds / 1000.0
 
-  override fun gestureTime(ageMillis: Double): Double {
-    lastGestureTime = maxOf(lastGestureTime, gestureNow() - ageMillis)
+  override fun gestureTime(): Double {
+    lastGestureTime = maxOf(lastGestureTime, gestureNow())
     return lastGestureTime
   }
+
+  override var onCameraNotch: ((RuntimeEventCameraNotch) -> Unit)? = null
 
   override fun setGestureSlops(slops: GestureSlops?) {
     gestureSlops = slops
   }
 
-  /** Brings the recognizer's options up to date with the map's gesture options before input. */
-  private fun GestureRecognizerHandle.syncOptions() {
-    val source = lifecycleAuthority.gestureCamera.gestureOptions to gestureSlops
+  /**
+   * Brings the recognizer's options and the map's camera feel up to date with the presentation's
+   * gesture options before input. Camera feel only shapes gestures, so the map takes it no later
+   * than the input it shapes.
+   */
+  private fun syncGestureOptions(map: MapHandle, recognizer: GestureRecognizerHandle) {
+    val options = lifecycleAuthority.gestureCamera.gestureOptions
+    if (options != cameraFeelSource) {
+      cameraFeelSource = options
+      map.discarding.setOptions(options.toFfiCameraFeel())
+    }
+    val source = options to gestureSlops
     if (source == gestureOptionsSource) return
     gestureOptionsSource = source
-    setOptions(source.first.toFfi(source.second))
+    recognizer.setOptions(options.toFfi(gestureSlops))
   }
 
   override fun handleGesture(input: GestureInput, timeMs: Double): GestureResult? {
+    val map = map ?: return null
     val recognizer = recognizer ?: return null
-    recognizer.syncOptions()
+    syncGestureOptions(map, recognizer)
     lastGestureTime = maxOf(lastGestureTime, timeMs)
     return recognizer.handle(input, lastGestureTime)
-  }
-
-  /**
-   * Reports whether a gesture holds the camera, from the camera events and snapshots that the
-   * recognizer's commands raise. A report made before presentation attachment is dropped.
-   */
-  private fun reportGestureActive(active: Boolean) {
-    gestureReported = active
-    if (presentationActive) callbacks.onGestureActive(this, active)
   }
 
   fun stopCameraMovement() {
@@ -1386,33 +1258,16 @@ internal class MapSession(
   // endregion
 }
 
-private typealias TransitionField = CameraTransitions.Field
-
-/** The camera fields an absolute update animates. */
-private fun CameraUpdate.fields(): Set<TransitionField> = buildSet {
-  if (center != null) add(TransitionField.Center)
-  if (zoom != null) add(TransitionField.Zoom)
-  if (bearing != null) add(TransitionField.Bearing)
-  if (pitch != null) add(TransitionField.Pitch)
-  if (padding != null) add(TransitionField.Padding)
-}
-
-private fun GestureOptions.elasticityDiffersFrom(other: GestureOptions): Boolean =
-  pan.elasticity != other.pan.elasticity ||
-    zoom.elasticity != other.zoom.elasticity ||
-    rotate.elasticity != other.rotate.elasticity ||
-    pitch.elasticity != other.pitch.elasticity
-
 private fun mapOptions(
   constraints: CameraConstraints? = null,
-  globePanMode: org.maplibre.compose.interaction.GlobePanMode? = null,
-  elasticity: org.maplibre.nativeffi.CameraElasticity? = null,
+  padding: EdgeInsets? = null,
   tileLod: TileLodOptions? = null,
   cameraProjection: CameraProjection? = null,
   placementTransitions: Boolean? = null,
 ): MapOptions {
   val lod = tileLod?.toFfi()
   return MapOptions(
+    padding = padding,
     // Screen mode keeps the whole view inside the bounds, but without bounds it allows panning
     // past the poles, which HeightOnly prevents.
     constrainMode =
@@ -1428,8 +1283,6 @@ private fun mapOptions(
     minPitch = constraints?.minPitch,
     maxPitch = constraints?.maxPitch?.toFfi(),
     bearingLimit = constraints?.bearingLimit?.toFfi(),
-    globePanMode = globePanMode?.toFfi(),
-    elasticity = elasticity,
     lodZoomTolerance = lod?.lodZoomTolerance,
     lodZoomShift = lod?.lodZoomShift,
     cameraProjection = cameraProjection?.toFfi(),

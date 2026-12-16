@@ -116,8 +116,18 @@ private class WebGlComposeSurfaceController(
   private var preparedExtent: MapExtent = MapExtent.Empty
   private val deviceKey = Any()
 
-  /** Mirrors the size last committed to [target] by [rememberWebGLRenderTarget]. */
+  /**
+   * Mirrors the size last committed to [target] by [rememberWebGLRenderTarget].
+   *
+   * Layout measures a new size a frame before composition commits it, so [prepare] skips that frame
+   * and the commit requests the frame that draws at the new size.
+   */
   var requestedSize: IntSize = IntSize.Zero
+    set(value) {
+      if (field == value) return
+      field = value
+      requestFrame()
+    }
 
   init {
     target.onTextureWillBeInvalidated = { clearPrepared() }
@@ -158,7 +168,6 @@ private class WebGlComposeSurfaceController(
       }
       when (val outcome = result) {
         is FrameResult.Rendered -> {
-          preparedProjection?.close()
           preparedProjection = outcome.projection
           preparedExtent = extent
           preparedGeneration = renderedGeneration
@@ -208,7 +217,6 @@ private class WebGlComposeSurfaceController(
 
   private fun clearPrepared() {
     preparedGeneration = -1
-    preparedProjection?.close()
     preparedProjection = null
   }
 }
@@ -231,7 +239,6 @@ private class DetachedWebComposeSurfaceController(
     val frame = MapFrame(WebCanvasRenderTarget(targetCanvas, extent, generation = 1L))
     return when (val outcome = renderer.render(this, frame, captureProjection = true)) {
       is FrameResult.Rendered -> {
-        preparedProjection?.close()
         preparedProjection = outcome.projection
         true
       }
@@ -256,7 +263,6 @@ private class DetachedWebComposeSurfaceController(
 
   override fun close() {
     if (!markClosed()) return
-    preparedProjection?.close()
     preparedProjection = null
     runCatching { renderer.onSurfaceLost(this) }
       .onFailure { MapLog.e(it) { "The detached browser map failed to release its surface" } }

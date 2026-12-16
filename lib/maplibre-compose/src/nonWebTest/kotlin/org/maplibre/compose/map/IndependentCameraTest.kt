@@ -1,7 +1,6 @@
 package org.maplibre.compose.map
 
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.TransformOrigin
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,7 +14,6 @@ import org.maplibre.compose.camera.CameraAnchor
 import org.maplibre.compose.camera.CameraAnimation
 import org.maplibre.compose.camera.CameraConstraints
 import org.maplibre.compose.camera.CameraUpdate
-import org.maplibre.compose.camera.DpPadding
 import org.maplibre.compose.map.internal.BridgeMapFixture
 import org.maplibre.compose.style.BaseStyle
 import org.maplibre.compose.style.internal.systemAnimatorDurationScale
@@ -28,13 +26,11 @@ class IndependentCameraTest {
   fun a_queued_camera_assignment_applies_before_a_following_partial_animation() = runMapTest {
     fixture().use { fixture ->
       val state = fixture.state
-      val padding = DpPadding(bottom = 80.dp)
-      state.moveCamera(CameraUpdate(padding = padding))
-      fixture.awaitUntil("the initial padding") { state.cameraPosition.padding == padding }
+      val focus = TransformOrigin(0.5f, 0.75f)
+      state.moveCamera(CameraUpdate(focus = focus))
+      fixture.awaitUntil("the initial focus") { state.cameraPosition.focus == focus }
 
-      state.moveCamera(
-        CameraUpdate(center = Position(1.0, 1.0), padding = DpPadding.Zero),
-      )
+      state.moveCamera(CameraUpdate(center = Position(1.0, 1.0), focus = TransformOrigin.Center))
       val animation =
         async(start = CoroutineStart.UNDISPATCHED) {
           state.animateCamera(
@@ -47,35 +43,7 @@ class IndependentCameraTest {
       animation.await()
       assertEquals(2.0, state.cameraPosition.center.longitude, 0.001)
       assertEquals(2.0, state.cameraPosition.center.latitude, 0.001)
-      assertEquals(DpPadding.Zero, state.cameraPosition.padding)
-    }
-  }
-
-  @Test
-  fun an_inset_change_queued_after_replacing_an_anchor_preserves_the_replacement() = runMapTest {
-    fixture().use { fixture ->
-      val state = fixture.state
-      val anchored = async {
-        state.animateCameraAround(
-          CameraAnchor.Geographic(Position(0.0, 0.0)),
-          zoom = 8.0,
-          animation = CameraAnimation.Ease { duration = 3.seconds },
-        )
-      }
-      fixture.awaitUntil("the anchor to start") { state.cameraPosition.zoom > 3.1 }
-      // Both commands are submitted before main handles another map event.
-      val replacement =
-        async(start = CoroutineStart.UNDISPATCHED) {
-          state.animateCamera(
-            CameraUpdate(center = Position(1.0, 1.0), zoom = 6.0),
-            CameraAnimation.Ease { duration = 1.seconds },
-          )
-        }
-      fixture.session.setViewportInsets(PaddingValues(top = 24.dp))
-      fixture.awaitUntil("the replacement to finish") { replacement.isCompleted }
-      replacement.await()
-      anchored.await()
-      assertEquals(6.0, state.cameraPosition.zoom, 0.001)
+      assertEquals(TransformOrigin.Center, state.cameraPosition.focus)
     }
   }
 
@@ -100,14 +68,14 @@ class IndependentCameraTest {
         fixture.awaitUntil("bearing to finish independently") { bearing.isCompleted }
         bearing.await()
         assertFalse(zoom.isCompleted)
-        assertTrue(state.isCameraMoving)
+        assertTrue(state.cameraMotion.inProgress)
         assertEquals(90.0, state.cameraPosition.bearing, 0.001)
         assertTrue(state.cameraPosition.zoom < 8.0)
         zoom.cancel()
         fixture.awaitUntil("cancelled waiter to unwind") { zoom.isCompleted }
         fixture.awaitUntil("the abandoned zoom to finish") { state.cameraPosition.zoom >= 7.999 }
         assertEquals(90.0, state.cameraPosition.bearing, 0.001)
-        fixture.awaitUntil("all movement to end") { !state.isCameraMoving }
+        fixture.awaitUntil("all movement to end") { !state.cameraMotion.inProgress }
       }
     }
 
@@ -131,7 +99,7 @@ class IndependentCameraTest {
       fixture.awaitUntil("the replacement to finish") { replacement.isCompleted }
       replacement.await()
       assertFalse(original.isCompleted)
-      assertTrue(state.isCameraMoving)
+      assertTrue(state.cameraMotion.inProgress)
       assertTrue(state.cameraPosition.bearing < 90.0)
       assertEquals(5.0, state.cameraPosition.zoom, 0.001)
       fixture.awaitUntil("the original bearing to finish") { original.isCompleted }
@@ -211,7 +179,7 @@ class IndependentCameraTest {
             abs(state.cameraPosition.center.latitude - targetCenter.latitude) < 0.001
         }
         assertFalse(zoom.isCompleted, "partial move on center must not stop zoom animation")
-        assertTrue(state.isCameraMoving)
+        assertTrue(state.cameraMotion.inProgress)
         assertTrue(state.cameraPosition.zoom < 8.0)
 
         fixture.awaitUntil("zoom animation to finish") { zoom.isCompleted }
@@ -219,7 +187,7 @@ class IndependentCameraTest {
         assertEquals(targetCenter.longitude, state.cameraPosition.center.longitude, 0.001)
         assertEquals(targetCenter.latitude, state.cameraPosition.center.latitude, 0.001)
         assertEquals(8.0, state.cameraPosition.zoom, 0.001)
-        fixture.awaitUntil("all movement to end") { !state.isCameraMoving }
+        fixture.awaitUntil("all movement to end") { !state.cameraMotion.inProgress }
       }
     }
 
@@ -240,7 +208,7 @@ class IndependentCameraTest {
         fixture.awaitUntil("superseded zoom animation to finish") { zoom.isCompleted }
         zoom.await()
         assertEquals(5.0, state.cameraPosition.zoom, 0.001)
-        fixture.awaitUntil("all movement to end") { !state.isCameraMoving }
+        fixture.awaitUntil("all movement to end") { !state.cameraMotion.inProgress }
 
         // Multi-field animation: superseding only zoom lets bearing continue and finish.
         val multi = async {
@@ -254,7 +222,7 @@ class IndependentCameraTest {
         state.moveCamera(CameraUpdate(zoom = 6.0))
         fixture.awaitUntil("zoom jump to apply") { abs(state.cameraPosition.zoom - 6.0) < 0.001 }
         assertFalse(multi.isCompleted, "bearing track must keep running")
-        assertTrue(state.isCameraMoving)
+        assertTrue(state.cameraMotion.inProgress)
         assertTrue(state.cameraPosition.bearing < 90.0)
 
         fixture.awaitUntil("remaining bearing animation to finish") { multi.isCompleted }
@@ -295,7 +263,6 @@ class IndependentCameraTest {
           fixture.awaitUntil("independent bearing to start") { state.cameraPosition.bearing > 1.0 }
 
           state.moveCamera(CameraUpdate(center = Position(1.0, 1.0)))
-          if (anchored) fixture.session.setViewportInsets(PaddingValues(top = 24.dp))
           fixture.awaitUntil("the coupled command to be superseded") { coupled.isCompleted }
           coupled.await()
           assertFalse(bearing.isCompleted)

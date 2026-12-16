@@ -1,6 +1,6 @@
-use mln_ngon::NgonPlugin;
-
 mln_plugin_c::export_plugin!(|registrar| {
-    registrar.register_layer(NgonPlugin::new())?;
+    mln_gltf::register(registrar)?;
+    mln_clip::register(registrar)?;
+    mln_particles::register(registrar)?;
     Ok(())
 });

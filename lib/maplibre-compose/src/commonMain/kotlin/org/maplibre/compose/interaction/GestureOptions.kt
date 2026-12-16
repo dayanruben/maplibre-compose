@@ -9,22 +9,23 @@ import org.maplibre.compose.interaction.internal.PlatformPanDecay
  * Which camera movements the user's gestures may make, how each gesture behaves, and how camera
  * axes glide, settle, and give haptic feedback.
  *
- * MapLibre recognizes the gestures, so each gesture behaves the same on every map. Changes to
- * [GestureOptions] cancel input currently held by the presentation.
+ * MapLibre recognizes the gestures, so each gesture behaves the same on every map. A gesture in
+ * progress keeps the options it started with, and changes apply from the next gesture. A change
+ * that turns off a gesture or camera axis also cancels the gesture in progress.
  *
  * @property pan Pan permission, release momentum, limit elasticity, and globe panning mode.
- * @property zoom Zoom permission, release momentum, settling, detents, limit elasticity, and haptic
+ * @property zoom Zoom permission, release momentum, detents, limit elasticity, and haptic notches.
+ * @property rotate Bearing permission, release momentum, detents, limit elasticity, and haptic
  *   notches.
- * @property rotate Bearing permission, release momentum, settling, detents, limit elasticity, and
- *   haptic notches.
- * @property pitch Pitch permission, release momentum, settling, detents, limit elasticity, and
- *   haptic notches.
+ * @property pitch Pitch permission, release momentum, detents, limit elasticity, and haptic
+ *   notches.
  * @property drag Single-pointer pan and rotate/pitch drag behavior.
  * @property pinch Two-pointer pinch, twist, and tilt behavior and thresholds.
  * @property quickZoom Double-tap drag (quick zoom) behavior.
  * @property doubleTap Double-tap / double-click zoom behavior.
  * @property twoFingerTap Two-finger tap zoom behavior.
  * @property boxZoom Shift+drag box-zoom behavior.
+ * @property scroll Mouse wheel zoom behavior.
  */
 @Immutable
 public data class GestureOptions
@@ -39,6 +40,7 @@ private constructor(
   public val doubleTap: TapZoomGestureOptions,
   public val twoFingerTap: TapZoomGestureOptions,
   public val boxZoom: BoxZoomGestureOptions,
+  public val scroll: ScrollGestureOptions,
 ) {
   /** Edits [from]; omitted settings inherit. */
   public constructor(
@@ -59,6 +61,7 @@ private constructor(
     doubleTap = builder.doubleTapBuilder.build(),
     twoFingerTap = builder.twoFingerTapBuilder.build(),
     boxZoom = builder.boxZoomBuilder.build(),
+    scroll = builder.scrollBuilder.build(),
   )
 
   /** Mutable builder for [GestureOptions]. */
@@ -76,6 +79,7 @@ private constructor(
     internal val doubleTapBuilder = TapZoomGestureOptions.Builder(from.doubleTap)
     internal val twoFingerTapBuilder = TapZoomGestureOptions.Builder(from.twoFingerTap)
     internal val boxZoomBuilder = BoxZoomGestureOptions.Builder(from.boxZoom)
+    internal val scrollBuilder = ScrollGestureOptions.Builder(from.scroll)
 
     /**
      * Configures pan permission and release momentum. Release momentum applies to drags,
@@ -87,27 +91,27 @@ private constructor(
     }
 
     /**
-     * Configures zoom permission, release momentum, settling, detents, and haptic notches. Release
-     * momentum applies to touch pinches, quick zoom, and platform scale gestures. Scroll input uses
-     * the inertia that the host supplies.
+     * Configures zoom permission, release momentum, detents, and haptic notches. Release momentum
+     * applies to touch pinches, quick zoom, and platform scale gestures. Scroll input uses the
+     * inertia that the host supplies.
      *
      * By default, zoom slows by friction with a half-life of 140 ms, stops at 0.01 levels per
-     * second, and moves at most 2.5 levels. Snapping is off by default; a block starts from whole
-     * levels, within half a level, over 300 ms. Detents are off by default; a block starts from
-     * whole levels with a ±0.15 level well at 0.5 strength.
+     * second, and moves at most 2.5 levels. The detent's targets are whole levels. Its resistance
+     * is off by default; a block starts from a ±0.15 level well at 0.5 strength. Its snap is off by
+     * default; a block starts from within half a level, over 300 ms.
      */
     public fun zoom(block: AxisGestureOptions.Builder.() -> Unit) {
       zoomBuilder.apply(block)
     }
 
     /**
-     * Configures bearing permission, release momentum, settling, detents, and haptic notches.
-     * Release momentum applies to recognized two-pointer rotation; single-pointer rotate/pitch
-     * drags and keys add no rotation momentum.
+     * Configures bearing permission, release momentum, detents, and haptic notches. Release
+     * momentum applies to recognized two-pointer rotation; single-pointer rotate/pitch drags and
+     * keys add no rotation momentum.
      *
      * By default, rotation slows by friction with a half-life of 140 ms, stops at 1 degree per
-     * second, and needs a release of at least 60. Snapping is on by default (north within 7° over
-     * 300 ms), detents are on by default (±12° around north at 0.5 strength), and haptics tick at
+     * second, and needs a release of at least 60. The detent's target is north, with resistance
+     * (±12° at 0.5 strength) and snap (within 7° over 300 ms) on by default, and haptics tick at
      * north with [HapticFeedbackType.SegmentTick].
      */
     public fun rotate(block: AxisGestureOptions.Builder.() -> Unit) {
@@ -115,13 +119,13 @@ private constructor(
     }
 
     /**
-     * Configures pitch permission, release momentum, settling, detents, and haptic notches. Release
-     * momentum applies to pointer pitch drags and two-finger tilts.
+     * Configures pitch permission, release momentum, detents, and haptic notches. Release momentum
+     * applies to pointer pitch drags and two-finger tilts.
      *
      * By default, pitch slows by friction with a half-life of 140 ms, stops at 1 degree per second,
-     * and needs a release of at least 5. Snapping is off by default; a block starts from flat,
-     * within 7°, over 300 ms. Detents are off by default; a block starts from flat with a ±10° well
-     * at 0.5 strength.
+     * and needs a release of at least 5. The detent's targets are flat and every 90° from it. Its
+     * resistance is off by default; a block starts from a ±10° well at 0.5 strength. Its snap is
+     * off by default; a block starts from within 7°, over 300 ms.
      */
     public fun pitch(block: AxisGestureOptions.Builder.() -> Unit) {
       pitchBuilder.apply(block)
@@ -152,6 +156,11 @@ private constructor(
       twoFingerTapBuilder.apply(block)
     }
 
+    /** Configures mouse wheel zoom behavior. */
+    public fun scroll(block: ScrollGestureOptions.Builder.() -> Unit) {
+      scrollBuilder.apply(block)
+    }
+
     /** Configures Shift+drag box-zoom behavior. */
     public fun boxZoom(block: BoxZoomGestureOptions.Builder.() -> Unit) {
       boxZoomBuilder.apply(block)
@@ -173,7 +182,6 @@ private constructor(
           AxisGestureOptions(
             enabled = true,
             momentum = GestureMomentum(enabled = true, decay = MomentumDefaults.ZoomFriction),
-            snapping = MomentumDefaults.ZoomSnapping,
             haptics = emptyList(),
             detent = MomentumDefaults.ZoomDetent,
             elasticity = MomentumDefaults.ZoomElasticity,
@@ -182,7 +190,6 @@ private constructor(
           AxisGestureOptions(
             enabled = true,
             momentum = GestureMomentum(enabled = true, decay = MomentumDefaults.BearingFriction),
-            snapping = MomentumDefaults.BearingSnapping,
             haptics = listOf(HapticNotch(360.0, 0.0, HapticFeedbackType.SegmentTick)),
             detent = MomentumDefaults.BearingDetent,
             elasticity = MomentumDefaults.BearingElasticity,
@@ -191,7 +198,6 @@ private constructor(
           AxisGestureOptions(
             enabled = true,
             momentum = GestureMomentum(enabled = true, decay = MomentumDefaults.PitchFriction),
-            snapping = MomentumDefaults.PitchSnapping,
             haptics = emptyList(),
             detent = MomentumDefaults.PitchDetent,
             elasticity = MomentumDefaults.PitchElasticity,
@@ -202,6 +208,7 @@ private constructor(
         doubleTap = TapZoomGestureOptions(enabled = true, zoomLevels = 1.0),
         twoFingerTap = TapZoomGestureOptions(enabled = true, zoomLevels = -1.0),
         boxZoom = BoxZoomGestureOptions(),
+        scroll = ScrollGestureOptions(),
       )
 
     /** No camera movement allowed from gestures. */

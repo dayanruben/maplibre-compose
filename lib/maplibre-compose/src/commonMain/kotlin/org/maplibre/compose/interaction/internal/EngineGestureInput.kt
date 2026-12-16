@@ -49,7 +49,8 @@ import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.interaction.PointerButton
 import org.maplibre.compose.interaction.UnspecifiedHapticNotchTrigger
 import org.maplibre.compose.map.internal.toScreenPoint
-import org.maplibre.nativeffi.GestureAxis
+import org.maplibre.nativeffi.CameraAxis
+import org.maplibre.nativeffi.CameraNotchSource
 import org.maplibre.nativeffi.GestureConfirmTap
 import org.maplibre.nativeffi.GestureDelta
 import org.maplibre.nativeffi.GestureDeltaEnd
@@ -57,12 +58,12 @@ import org.maplibre.nativeffi.GestureDragAction
 import org.maplibre.nativeffi.GestureEvent
 import org.maplibre.nativeffi.GestureInput
 import org.maplibre.nativeffi.GestureMode
-import org.maplibre.nativeffi.GestureNotchSource
 import org.maplibre.nativeffi.GesturePointer
 import org.maplibre.nativeffi.GesturePointerDown
 import org.maplibre.nativeffi.GesturePointerFlag
 import org.maplibre.nativeffi.GestureResult
 import org.maplibre.nativeffi.PointerKind
+import org.maplibre.nativeffi.RuntimeEventCameraNotch
 import org.maplibre.nativeffi.ScreenPoint
 
 /**
@@ -113,6 +114,27 @@ internal class EngineGestureInput(
 
   init {
     target.onGestureCancelled = ::cancelInput
+    target.onCameraNotch = ::playNotch
+  }
+
+  /** Plays the feedback of the haptic notch that a gesture or its glide reached. */
+  private fun playNotch(event: RuntimeEventCameraNotch) {
+    val gestures = gestureOptions()
+    val notches =
+      when (event.axis) {
+        CameraAxis.ZOOM -> gestures.zoom.haptics
+        CameraAxis.BEARING -> gestures.rotate.haptics
+        CameraAxis.PITCH -> gestures.pitch.haptics
+        else -> emptyList()
+      }
+    val notch = notches.getOrNull(event.kind.toInt()) ?: return
+    val plays =
+      when (notch.trigger) {
+        HapticNotchTrigger.Active -> event.source == CameraNotchSource.ACTIVE
+        HapticNotchTrigger.ActiveAndMomentum -> true
+        UnspecifiedHapticNotchTrigger -> false
+      }
+    if (plays) onHaptic(notch.type)
   }
 
   private fun cancelInput() {
@@ -127,9 +149,10 @@ internal class EngineGestureInput(
     unconfirmedTaps.clear()
     target.setGestureSlops(null)
     if (target.onGestureCancelled == ::cancelInput) target.onGestureCancelled = null
+    if (target.onCameraNotch == ::playNotch) target.onCameraNotch = null
   }
 
-  private fun time(ageMillis: Long = 0L): Double = target.gestureTime(ageMillis.toDouble())
+  private fun time(): Double = target.gestureTime()
 
   /**
    * How far the recognizer's clock is ahead of the held pointers' event times. Set when a gesture's
@@ -208,26 +231,6 @@ internal class EngineGestureInput(
         }
         is GestureEvent.LongPress ->
           downs[event.value.id]?.let { emitTap(TapFamily.LongPress, it.at(event.value.position)) }
-        is GestureEvent.Notch -> {
-          val gestures = gestureOptions()
-          val notches =
-            when (event.value.axis) {
-              GestureAxis.ZOOM -> gestures.zoom.haptics
-              GestureAxis.BEARING -> gestures.rotate.haptics
-              GestureAxis.PITCH -> gestures.pitch.haptics
-              else -> emptyList()
-            }
-          notches
-            .getOrNull(event.value.kind.toInt())
-            ?.takeIf { notch ->
-              when (notch.trigger) {
-                HapticNotchTrigger.Active -> event.value.source == GestureNotchSource.ACTIVE
-                HapticNotchTrigger.ActiveAndMomentum -> true
-                UnspecifiedHapticNotchTrigger -> false
-              }
-            }
-            ?.let { onHaptic(it.type) }
-        }
         else -> Unit
       }
     }
@@ -251,10 +254,13 @@ internal class EngineGestureInput(
     taps.dispatch(family, event, preCapturedPath)
   }
 
-  /** Sends a delta that isn't a pointer's, as one complete input. */
+  /**
+   * Sends a delta that isn't a pointer's. It joins held pointers or a platform pinch, as the
+   * recognizer does, and is otherwise one complete input.
+   */
   private fun delta(delta: GestureDelta, timeMs: Double = time()): Boolean {
     if (!target.isGestureReady) return false
-    val held = token
+    val held = token ?: pinchToken
     val owner = held?.takeIf { it.acceptsCommands } ?: target.acquireGesture()
     if (!owner.acceptsCommands) return false
     val handled = handle(GestureInput.Delta(delta), timeMs)?.handled == true
@@ -437,6 +443,9 @@ internal class EngineGestureInput(
   /** Whether a pinch that the platform recognized is in progress. */
   private var pinching = false
 
+  /** Whether that pinch zooms around its position, as the options said when it started. */
+  private var pinchAnchored = false
+
   /**
    * A trackpad pinch that the platform recognized zooms around its position as continuous deltas,
    * which glide on when it ends. A trackpad pan comes with the platform's own inertia, so its
@@ -461,19 +470,19 @@ internal class EngineGestureInput(
           pinchToken?.complete()
           pinchToken = token
           pinching = true
+          pinchAnchored = gestures.pinch.zoomAnchor == GestureAnchor.FocalPoint
           accept()
           true
         }
         PointerEventType.ScaleChange -> {
           val scale = change.scaleFactor.toDouble()
-          val anchor = gestureOptions().pinch.zoomAnchor
           pinching &&
             scale.isFinite() &&
             scale > 0.0 &&
             pinch(
               GestureInput.Delta(
                 GestureDelta(
-                  hasAnchor = anchor == GestureAnchor.FocalPoint,
+                  hasAnchor = pinchAnchored,
                   anchor = position,
                   zoom = log2(scale),
                 ),
@@ -524,7 +533,7 @@ internal class EngineGestureInput(
 
   // region scroll, keys, and rotary
 
-  /** A wheel zooms around the pointer. */
+  /** A wheel zooms around the pointer or the camera center, as the scroll options say. */
   private fun onScroll(event: PointerEvent, density: Density, delta: Offset) {
     if (event.changes.any { it.isConsumed }) return
     val normalized = normalizeScroll(delta, density) ?: return
@@ -532,7 +541,7 @@ internal class EngineGestureInput(
     val change = event.changes.firstOrNull() ?: return
     val zoom =
       GestureDelta(
-        hasAnchor = true,
+        hasAnchor = gestureOptions().scroll.anchor == GestureAnchor.FocalPoint,
         anchor = change.position.toPoint(density),
         zoom = normalized.y.value * ScrollZoomPerDp,
       )
@@ -542,7 +551,7 @@ internal class EngineGestureInput(
   fun onRotary(notches: Float): Boolean {
     if (notches == 0f || !notches.isFinite()) return false
     val levels = -notches * RotaryZoomStepLevels
-    return delta(GestureDelta(hasAnchor = true, anchor = center(), discrete = true, zoom = levels))
+    return delta(GestureDelta(discrete = true, zoom = levels))
   }
 
   fun onKey(event: KeyEvent): Boolean =
@@ -557,9 +566,6 @@ internal class EngineGestureInput(
   fun cancelKeys() {
     focus.claimedKeys.entries.forEach { it.setValue(null) }
   }
-
-  /** The center of the map, around which keys and rotary input zoom and turn. */
-  private fun center(): ScreenPoint = target.viewportCenter()
 
   /**
    * Arrows pan, and with Shift turn and tilt; the keys that type `+` and `-` zoom. Enter engages
@@ -633,7 +639,7 @@ internal class EngineGestureInput(
           KeyAction.Disengage,
           KeyAction.Back -> return false
         }
-      return delta(delta.copy(hasAnchor = true, anchor = center(), discrete = true))
+      return delta(delta.copy(discrete = true))
     }
   }
 

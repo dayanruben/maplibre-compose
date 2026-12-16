@@ -72,15 +72,8 @@ class MaplibreComposeGradlePluginTest {
       ext.runtime.currentOs,
     )
 
-    assertEquals("org.maplibre.compose:location-runtime-linux:$v", ext.locationRuntime.linux)
-    assertEquals("org.maplibre.compose:location-runtime-macos:$v", ext.locationRuntime.macos)
-    assertEquals("org.maplibre.compose:location-runtime-windows:$v", ext.locationRuntime.windows)
     assertEquals("org.maplibre.compose:location-runtime-gms:$v", ext.locationRuntime.gms)
     assertEquals("org.maplibre.compose:location-runtime-hms:$v", ext.locationRuntime.hms)
-    assertEquals(
-      "org.maplibre.compose:location-runtime-${DesktopPlatform.current().os}:$v",
-      ext.locationRuntime.currentOs,
-    )
   }
 
   @Test
@@ -139,7 +132,7 @@ class MaplibreComposeGradlePluginTest {
       packageName.set("com.example.map")
     }
     assertFalse(options.layers.generate.get())
-    assertEquals(listOf("arm64-v8a", "armeabi-v7a", "x86_64"), options.android.abis.get())
+    assertEquals(listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"), options.android.abis.get())
 
     ext.mapPlugin { layers { dpProperties.add("example-radius") } }
     assertTrue(options.layers.generate.get())

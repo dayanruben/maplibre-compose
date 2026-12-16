@@ -35,12 +35,12 @@ click handlers. To keep the camera inside an area or a zoom range instead, see
 
 ## Customize individual gestures
 
-Use `drag`, `pinch`, `quickZoom`, `doubleTap`, `twoFingerTap`, and `boxZoom` in
-<Api of="GestureOptions" /> to tune anchors, sensitivity, thresholds, or turn
-off individual gestures without disabling an entire camera axis. For example,
-you can anchor pinch zoom to the camera center, lock rotation once a pinch
-starts zooming, adjust two-finger tilt sensitivity and slop, and disable
-double-tap zoom:
+Use `drag`, `pinch`, `quickZoom`, `doubleTap`, `twoFingerTap`, `scroll`, and
+`boxZoom` in <Api of="GestureOptions" /> to tune anchors, sensitivity,
+thresholds, or turn off individual gestures without disabling an entire camera
+axis. For example, you can anchor pinch zoom to the camera center, lock rotation
+once a pinch starts zooming, adjust two-finger tilt sensitivity and slop, and
+disable double-tap zoom:
 
 <Code code={region(interaction, "gesture-behavior")} lang="kotlin" title="App.kt" />
 
@@ -84,18 +84,16 @@ layer's features at the click, topmost first, and it also has the click's
 that counts as a hit, which makes small circles and thin lines easier to tap.
 `onLongClick` and `onDoubleClick` work the same way.
 
-The handler runs as soon as the finger lifts, so a double tap on a feature is
-two clicks and does not zoom the map. On a layer that covers much of the map,
-pass `secondTapGestures = true` to
+Unless a double-click handler is set, the handler runs as soon as the finger
+lifts, so a double tap on a feature is two clicks and does not zoom the map. On
+a layer that covers much of the map, pass `secondTapGestures = true` to
 <Api of="FeatureInteractionsBuilder.onClick" display="onClick" /> to keep
 double-tap zoom and quick zoom there. Its clicks then run about 300 ms later.
 
 When several layers have features at the click, they receive it from the top
-layer down until one handler returns `ClickResult.Consume`. If none does,
-
-<Api of="MapInteractions.Builder.onUnhandledClick" display="onUnhandledClick" />
-
-runs. To change how the selected feature looks, see
+layer down until one handler returns `ClickResult.Consume`. If none does, the
+map calls <Api of="MapInteractions.Builder.onUnhandledClick" display="onUnhandledClick" />.
+To change how the selected feature looks, see
 [Query and highlight features](/maplibre-compose/features/).
 
 ## Respond to clicks on base-style layers
@@ -116,13 +114,14 @@ selects a street close to the tap:
 
 ## Snap rotation to bearings
 
-When a rotation ends within 7° of north, the map turns to exactly north. Use
-`snapping` to choose other bearings. This map snaps to north, east, south, and
-west:
+When a rotation ends within 7° of north, the map turns to exactly north. The
+rotation's `detent` sets the bearings it turns to, and also slows the rotation
+as it passes them. This map snaps to north, east, south, and west:
 
 <Code code={region(interaction, "bearing-snapping")} lang="kotlin" title="App.kt" />
 
-To turn snapping off, set `enabled = false` in the `snapping` block.
+To turn snapping off, set `enabled = false` in the `snap` block. The
+`resistance` block controls the slowing the same way.
 
 ## Change haptic feedback for gestures
 
@@ -140,7 +139,7 @@ one added wins.
 
 If your app recognizes gestures itself, for example in a host that is not
 Compose UI, pass them to the map with <Api of="MapState.panBy" />,
-<Api of="MapState.scaleBy" />, <Api of="MapState.fling" />, and
-<Api of="MapState.click" />. They follow the same `GestureOptions` and
-`MapInteractions` as the built-in gestures. See
+<Api of="MapState.scaleBy" />, <Api of="MapState.zoomBy" />,
+<Api of="MapState.fling" />, and <Api of="MapState.click" />. They follow the
+same `GestureOptions` and `MapInteractions` as the built-in gestures. See
 [Present outside Compose UI](/maplibre-compose/presentation/) for hosts.

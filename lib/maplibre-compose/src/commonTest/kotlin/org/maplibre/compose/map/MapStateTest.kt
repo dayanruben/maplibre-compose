@@ -1,6 +1,6 @@
 package org.maplibre.compose.map
 
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.TransformOrigin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -11,7 +11,6 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.camera.CameraUpdate
-import org.maplibre.compose.camera.DpPadding
 import org.maplibre.compose.style.BaseStyle
 import org.maplibre.spatialk.geojson.MultiPoint
 import org.maplibre.spatialk.geojson.Position
@@ -50,7 +49,7 @@ class MapStateTest {
 
     assertEquals(position, state.cameraPosition)
     assertNull(state.viewport)
-    assertEquals(false, state.isCameraMoving)
+    assertEquals(false, state.cameraMotion.inProgress)
   }
 
   @Test
@@ -62,7 +61,7 @@ class MapStateTest {
           zoom = 8.0,
           bearing = 45.0,
           pitch = 20.0,
-          padding = DpPadding(top = 16.dp),
+          focus = TransformOrigin(0.5f, 0.75f),
         )
       state.moveCamera(initial.toCameraUpdate())
 
@@ -74,7 +73,7 @@ class MapStateTest {
         state.cameraPosition,
       )
       assertNull(state.viewport)
-      assertEquals(false, state.isCameraMoving)
+      assertEquals(false, state.cameraMotion.inProgress)
     }
 
   @Test

@@ -23,7 +23,7 @@ import org.maplibre.compose.MaplibreComposable
 import org.maplibre.compose.camera.CameraAnchor
 import org.maplibre.compose.camera.CameraAnimation
 import org.maplibre.compose.camera.CameraFit
-import org.maplibre.compose.camera.CameraMoveReason
+import org.maplibre.compose.camera.CameraMotion
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.camera.CameraUpdate
 import org.maplibre.compose.camera.LocalViewport
@@ -62,9 +62,7 @@ internal constructor(
   @Volatile private var live = true
   private var validState: Boolean by mutableStateOf(true)
   private var viewportState: Viewport? by mutableStateOf(null, referentialEqualityPolicy())
-  private var gestureActiveState: Boolean by mutableStateOf(false)
-  private var engineMovingState: Boolean by mutableStateOf(false)
-  private var moveReasonState: CameraMoveReason by mutableStateOf(CameraMoveReason.None)
+  private var cameraMotionState: CameraMotion by mutableStateOf(CameraMotion.Resting)
   private var engagedState: Boolean by mutableStateOf(false)
   val isValid: Boolean
     get() = validState
@@ -79,11 +77,8 @@ internal constructor(
   val viewport: Viewport?
     get() = viewportState
 
-  val isCameraMoving: Boolean
-    get() = gestureActiveState || engineMovingState
-
-  val cameraMoveReason: CameraMoveReason
-    get() = moveReasonState
+  val cameraMotion: CameraMotion
+    get() = cameraMotionState
 
   fun overlayScreenLocations(
     positions: List<Position>,
@@ -96,29 +91,12 @@ internal constructor(
     if (first) owner.viewportReady(this)
   }
 
-  /**
-   * A gesture sets the reason even while an engine camera change is in flight, because the gesture
-   * token decides whether a change belongs to the user.
-   */
-  internal val isGestureActive: Boolean
-    get() = gestureActiveState
-
-  internal fun setGestureActive(active: Boolean) {
-    gestureActiveState = active
-    if (active) moveReasonState = CameraMoveReason.Gesture
+  internal fun setCameraMotion(motion: CameraMotion) {
+    cameraMotionState = motion
   }
 
   internal fun setEngaged(engaged: Boolean) {
     engagedState = engaged
-  }
-
-  /**
-   * Records whether the engine reports a camera change in progress. [started] marks the event that
-   * began a change, which belongs to the program unless a gesture holds the camera.
-   */
-  internal fun setEngineMoving(moving: Boolean, started: Boolean = false) {
-    engineMovingState = moving
-    if (started && !gestureActiveState) moveReasonState = CameraMoveReason.Programmatic
   }
 
   internal fun invalidate() {
@@ -126,8 +104,7 @@ internal constructor(
     owner.gestureAuthority.detach(this)
     validState = false
     viewportState = null
-    gestureActiveState = false
-    engineMovingState = false
+    cameraMotionState = CameraMotion.Resting
     engagedState = false
   }
 
@@ -192,8 +169,7 @@ internal constructor(
 
   /**
    * The current camera: the one in [viewport], which the map draws in its next frame. Before the
-   * map has a viewport, or while detached, this is the requested or last applied camera. Padding
-   * excludes the presentation's viewport insets.
+   * map has a viewport, or while detached, this is the requested or last applied camera.
    */
   public val cameraPosition: CameraPosition
     get() = attachmentAuthority.cameraPosition
@@ -221,20 +197,11 @@ internal constructor(
   }
 
   /**
-   * Returns true while a gesture holds the camera or the engine reports that the camera is still
-   * changing, such as during an animated transition or momentum. During a drag the gesture stays
-   * active across every camera change the engine reports, so the value stays true for the whole
-   * drag.
+   * Whether a gesture or camera animation is in progress, taken from the engine's motion events.
+   * Reports no motion while no map surface is attached.
    */
-  public val isCameraMoving: Boolean
-    get() = currentMapAttachment?.isCameraMoving == true
-
-  /**
-   * Contains what started the most recent camera movement, or [CameraMoveReason.None] while
-   * detached and before the first movement. The value stays after the movement ends.
-   */
-  public val cameraMoveReason: CameraMoveReason
-    get() = currentMapAttachment?.cameraMoveReason ?: CameraMoveReason.None
+  public val cameraMotion: CameraMotion
+    get() = currentMapAttachment?.cameraMotion ?: CameraMotion.Resting
 
   /**
    * Returns true while the focused map consumes the keys that pan, zoom, rotate, and pitch. Enter,
@@ -297,8 +264,9 @@ internal constructor(
    * Omitted properties keep their current value and any running animation that the engine keeps
    * independent of the updated properties. Specified properties supersede running animations on
    * those properties, as well as coupled transitions such as flight paths, anchored animations, and
-   * globe zoom animations affected by a center jump. Active input and pending bounds fits are
-   * cancelled.
+   * globe zoom animations affected by a center jump. A gesture the user is making keeps going from
+   * the moved camera, so calling this every frame keeps a moving position centered while the user
+   * zooms or rotates around the camera center.
    *
    * While a surface with a viewport is attached, [cameraPosition] updates when the engine applies
    * the move. Before a viewport exists or while detached, this merges the specified properties into
@@ -338,15 +306,15 @@ internal constructor(
    * The result uses the current viewport size, insets, and camera constraints. Recalculate it if
    * those change before applying it.
    *
-   * @param fit Sets the camera orientation and padding used for the fit.
-   * @return The camera, or null when no camera fits: when the padding and the viewport insets
-   *   together are as wide or as tall as the viewport.
+   * @param fit Sets the camera's orientation, focus, and center, and the margin around the area.
+   * @return The camera, or null when no camera fits: when the viewport insets and the fit's margin
+   *   together are as wide or as tall as the viewport, or leave the focus outside the frame.
    */
   public suspend fun cameraForBounds(
     boundingBox: BoundingBox,
     fit: CameraFit = CameraFit(),
   ): CameraPosition? = withViewport {
-    it.cameraForBounds(boundingBox, fit.bearing, fit.pitch, fit.cameraPadding, fit.fitPadding)
+    it.cameraForBounds(boundingBox, fit)
   }
 
   /**
@@ -361,7 +329,7 @@ internal constructor(
    * Positions are used as given. Express a route that crosses the antimeridian with continuous
    * longitudes, such as 179 followed by 181; the query does not unwrap longitudes itself.
    *
-   * See [cameraForBounds] for padding and viewport semantics.
+   * See [cameraForBounds] for the fit and viewport semantics.
    *
    * @return The camera, or null when no camera fits, as for [cameraForBounds].
    * @throws IllegalArgumentException if [geometry] contains no positions.
@@ -372,13 +340,13 @@ internal constructor(
   ): CameraPosition? {
     require(geometry.positions().any()) { "The geometry contains no positions" }
     return withViewport {
-      it.cameraForGeometry(geometry, fit.bearing, fit.pitch, fit.cameraPadding, fit.fitPadding)
+      it.cameraForGeometry(geometry, fit)
     }
   }
 
   /**
    * Waits for a viewport, then calculates a camera that fits every position in [coordinates]. See
-   * [cameraForGeometry] for the fit, padding, and antimeridian semantics.
+   * [cameraForGeometry] for the fit and antimeridian semantics.
    *
    * @return The camera, or null when no camera fits, as for [cameraForBounds].
    * @throws IllegalArgumentException if [coordinates] is empty.
@@ -391,10 +359,7 @@ internal constructor(
     return withViewport {
       it.cameraForCoordinates(
         coordinates,
-        fit.bearing,
-        fit.pitch,
-        fit.cameraPadding,
-        fit.fitPadding,
+        fit,
       )
     }
   }
@@ -416,10 +381,7 @@ internal constructor(
     withViewport {
       it.fitCameraToBounds(
         boundingBox,
-        fit.bearing,
-        fit.pitch,
-        fit.cameraPadding,
-        fit.fitPadding,
+        fit,
         guard,
       )
     }
@@ -455,14 +417,12 @@ internal constructor(
    * moves to preserve the anchor; this operation does not accept a destination center or a flight
    * animation.
    *
-   * Waits for an attached viewport. Camera padding and viewport insets both affect the anchor's
-   * screen location. This command leaves padding unspecified, so padding animations can continue.
-   * Screen coordinates are relative to the full map, not its padded area.
+   * Waits for an attached viewport. Screen coordinates are relative to the full map, not its
+   * visible area. This command leaves the focus unspecified, so focus animations can continue.
    *
-   * An overlapping camera command supersedes this move. Accepted input, a logical viewport resize,
-   * changed viewport insets, or attachment loss cancels this call. Coroutine cancellation stops
-   * waiting; use [stopCameraMovement] to stop motion. Anchor geometry changes stop all camera
-   * animations.
+   * An overlapping camera command supersedes this move. Accepted input or attachment loss cancels
+   * this call. A viewport resize or inset change keeps the move going, with the anchor where the
+   * change put it. Coroutine cancellation stops waiting; use [stopCameraMovement] to stop motion.
    *
    * Anchor preservation applies to flat Mercator maps, including pitched cameras. Camera
    * constraints take precedence and can move the anchor. Globe and terrain do not have this
@@ -522,10 +482,7 @@ internal constructor(
     withViewport {
       it.animateCameraToBounds(
         boundingBox,
-        fit.bearing,
-        fit.pitch,
-        fit.cameraPadding,
-        fit.fitPadding,
+        fit,
         animation.scaledBy(systemAnimatorDurationScale()),
         guard,
       )
@@ -535,10 +492,10 @@ internal constructor(
   /**
    * Pans the map by [delta] in logical pixels, as a gesture would.
    *
-   * [panBy], [scaleBy], and [fling] pass gestures that your code recognized. They follow the
-   * settings in [org.maplibre.compose.interaction.GestureOptions] and the callbacks in
+   * [panBy], [scaleBy], [zoomBy], and [fling] pass gestures that your code recognized. They follow
+   * the settings in [org.maplibre.compose.interaction.GestureOptions] and the callbacks in
    * [org.maplibre.compose.interaction.MapInteractions], interrupt a camera animation in progress,
-   * and report [CameraMoveReason.Gesture]. They and [click] do nothing while no map is presented.
+   * and report [MapEvent.GestureStarted]. They and [click] do nothing while no map is presented.
    *
    * @param delta A positive x moves the content right.
    */
@@ -549,10 +506,20 @@ internal constructor(
   /**
    * Scales the map by [factor], as a gesture would, keeping [anchor] fixed on screen. See [panBy].
    *
-   * @param anchor A null anchor scales about the viewport center.
+   * @param anchor A null anchor scales about the camera center, where its focus places it in the
+   *   visible area.
    */
   public fun scaleBy(factor: Double, anchor: DpOffset? = null) {
     recognizedInput?.scale(factor, anchor)
+  }
+
+  /**
+   * Zooms by [levels] in a short ease about the camera center, as a zoom key or button would. A
+   * step made while an earlier one eases adds to it, so quick presses zoom further and faster
+   * instead of restarting. Negative levels zoom out. See [panBy].
+   */
+  public fun zoomBy(levels: Double) {
+    recognizedInput?.zoomStep(levels)
   }
 
   /**
@@ -571,6 +538,16 @@ internal constructor(
   public fun click(offset: DpOffset) {
     recognizedInput?.click(offset)
   }
+
+  @Volatile private var activeGeographicOverlayCount = 0
+
+  internal val hasActiveGeographicOverlays: Boolean
+    get() = activeGeographicOverlayCount > 0
+
+  internal fun registerGeographicOverlay(): GeographicOverlayRegistration =
+    GeographicOverlayRegistration { delta ->
+      activeGeographicOverlayCount += delta
+    }
 
   internal fun overlayScreenLocations(
     positions: List<Position>,
@@ -649,3 +626,23 @@ internal constructor(
 @JvmInline internal value class MapPresentationToken(val value: Long)
 
 internal class MapPresentationOwnerToken
+
+internal class GeographicOverlayRegistration(private val onActiveChanged: (Int) -> Unit) {
+  private var active = false
+  private var disposed = false
+
+  fun setActive(next: Boolean) {
+    if (disposed || active == next) return
+    active = next
+    onActiveChanged(if (next) 1 else -1)
+  }
+
+  fun dispose() {
+    if (disposed) return
+    disposed = true
+    if (active) {
+      active = false
+      onActiveChanged(-1)
+    }
+  }
+}

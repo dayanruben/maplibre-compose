@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.UiComposable
 import org.maplibre.compose.MaplibreComposable
+import org.maplibre.compose.camera.CameraConstraints
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.demoapp.demos.CastelloPlanDemo
 import org.maplibre.compose.demoapp.demos.DataVizDemo
@@ -12,15 +13,19 @@ import org.maplibre.compose.demoapp.demos.MagnifyingLensDemo
 import org.maplibre.compose.demoapp.demos.Manhattan3dDemo
 import org.maplibre.compose.demoapp.demos.MaterialStyleDemo
 import org.maplibre.compose.demoapp.demos.OverlayAlignmentDemo
+import org.maplibre.compose.demoapp.demos.Terrain3dDemo
 import org.maplibre.compose.demoapp.demos.TransitNetworkDemo
 import org.maplibre.compose.demoapp.demos.editablemarkers.EditableMarkersDemo
 import org.maplibre.compose.demoapp.demos.featureediting.FeatureEditingDemo
+import org.maplibre.compose.demoapp.demos.landmarks.LandmarksDemo
+import org.maplibre.compose.demoapp.demos.roofeditor.RoofEditorDemo
 import org.maplibre.compose.demoapp.demos.snapshotter.MapSnapshotterDemo
 import org.maplibre.compose.interaction.GestureOptions
 import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.MapUiOptions
 import org.maplibre.compose.overlay.MapOverlayScope
+import org.maplibre.compose.style.StyleOptions
 import org.maplibre.spatialk.geojson.BoundingBox
 import org.maplibre.spatialk.geojson.Position
 
@@ -54,6 +59,10 @@ interface Demo {
   val pointerPin: DemoPointerPin?
     get() = null
 
+  /** Camera zoom, pitch, and bounds limits while this demo is selected. */
+  val cameraConstraints: CameraConstraints
+    get() = CameraConstraints.Standard
+
   /** Gesture permissions and tuning while this demo is selected, edited from [settings]. */
   fun gestureOptions(settings: GestureOptions): GestureOptions = settings
 
@@ -65,6 +74,9 @@ interface Demo {
 
   /** Compose UI input bindings while this demo is selected, edited from the app [settings]. */
   fun uiOptions(settings: MapUiOptions): MapUiOptions = settings
+
+  /** Style root overrides (terrain, sky, light, projection) while this demo is selected. */
+  @Composable fun styleOptions(base: StyleOptions, style: DemoStyle): StyleOptions = base
 
   /** Map layers using the active [style], including its label font stack. */
   @MaplibreComposable @Composable fun MapContent(style: DemoStyle) {}
@@ -122,6 +134,9 @@ internal val BoundingBox.center: Position
 /** Demos appear in the shell in this order. */
 val allDemos: List<Demo> =
   listOf(
+    LandmarksDemo,
+    Terrain3dDemo,
+    RoofEditorDemo,
     Manhattan3dDemo,
     CastelloPlanDemo,
     DataVizDemo,

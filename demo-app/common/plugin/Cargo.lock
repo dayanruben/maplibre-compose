@@ -26,7 +26,9 @@ dependencies = [
 name = "demo-map-plugin"
 version = "0.1.0"
 dependencies = [
- "mln-rs-ngon",
+ "mln-rs-clip",
+ "mln-rs-gltf",
+ "mln-rs-particles",
  "mln-rs-plugin",
  "mln-rs-plugin-c",
 ]
@@ -56,6 +58,48 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
+name = "i_float"
+version = "5.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ecaff1ce29bcacd72cdf581ba6fce636ef4c4e0b2da7e7846dd0137d98141e2"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "i_key_sort"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14269ee362009550495e20650ff3c2bca14a8147fe251e216760381ffed90b6f"
+
+[[package]]
+name = "i_overlay"
+version = "9.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a30d80d539888b17422f35c3a7d9ab85d535975860c91cca17d01d24616bc363"
+dependencies = [
+ "i_float",
+ "i_key_sort",
+ "i_shape",
+ "i_tree",
+]
+
+[[package]]
+name = "i_shape"
+version = "5.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa1878f91ef7921feaf1b2346253ebc5e661878b22d5715195c1d5dcf0f20ae5"
+dependencies = [
+ "i_float",
+]
+
+[[package]]
+name = "i_tree"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "048af31de955890c62a8506fec511335a5089e91e1c516537add16f96c507d84"
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -72,30 +116,56 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
-name = "mln-rs-ngon"
+name = "mln-rs-clip"
 version = "0.0.26"
-source = "git+https://github.com/maplibre/mln-rs?rev=ed7821d6aedd9a5d7c55effb317f0b1966f77991#ed7821d6aedd9a5d7c55effb317f0b1966f77991"
+source = "git+https://github.com/maplibre/mln-rs?rev=7c072e8ce2137bcd3f74143bd044ee8569207009#7c072e8ce2137bcd3f74143bd044ee8569207009"
+dependencies = [
+ "i_overlay",
+ "mln-rs-plugin",
+ "serde_json",
+]
+
+[[package]]
+name = "mln-rs-gltf"
+version = "0.0.26"
+source = "git+https://github.com/maplibre/mln-rs?rev=7c072e8ce2137bcd3f74143bd044ee8569207009#7c072e8ce2137bcd3f74143bd044ee8569207009"
 dependencies = [
  "bytemuck",
  "glam",
+ "mln-rs-plugin",
+ "serde_json",
+]
+
+[[package]]
+name = "mln-rs-particles"
+version = "0.0.26"
+source = "git+https://github.com/maplibre/mln-rs?rev=7c072e8ce2137bcd3f74143bd044ee8569207009#7c072e8ce2137bcd3f74143bd044ee8569207009"
+dependencies = [
+ "bytemuck",
  "mln-rs-plugin",
 ]
 
 [[package]]
 name = "mln-rs-plugin"
 version = "0.0.26"
-source = "git+https://github.com/maplibre/mln-rs?rev=ed7821d6aedd9a5d7c55effb317f0b1966f77991#ed7821d6aedd9a5d7c55effb317f0b1966f77991"
+source = "git+https://github.com/maplibre/mln-rs?rev=7c072e8ce2137bcd3f74143bd044ee8569207009#7c072e8ce2137bcd3f74143bd044ee8569207009"
 
 [[package]]
 name = "mln-rs-plugin-abi"
 version = "0.0.26"
-source = "git+https://github.com/maplibre/mln-rs?rev=ed7821d6aedd9a5d7c55effb317f0b1966f77991#ed7821d6aedd9a5d7c55effb317f0b1966f77991"
+source = "git+https://github.com/maplibre/mln-rs?rev=7c072e8ce2137bcd3f74143bd044ee8569207009#7c072e8ce2137bcd3f74143bd044ee8569207009"
 dependencies = [
  "mln-rs-wire",
  "serde",
@@ -105,7 +175,7 @@ dependencies = [
 [[package]]
 name = "mln-rs-plugin-c"
 version = "0.0.26"
-source = "git+https://github.com/maplibre/mln-rs?rev=ed7821d6aedd9a5d7c55effb317f0b1966f77991#ed7821d6aedd9a5d7c55effb317f0b1966f77991"
+source = "git+https://github.com/maplibre/mln-rs?rev=7c072e8ce2137bcd3f74143bd044ee8569207009#7c072e8ce2137bcd3f74143bd044ee8569207009"
 dependencies = [
  "mln-rs-plugin",
  "mln-rs-plugin-abi",
@@ -116,7 +186,7 @@ dependencies = [
 [[package]]
 name = "mln-rs-wire"
 version = "0.0.26"
-source = "git+https://github.com/maplibre/mln-rs?rev=ed7821d6aedd9a5d7c55effb317f0b1966f77991#ed7821d6aedd9a5d7c55effb317f0b1966f77991"
+source = "git+https://github.com/maplibre/mln-rs?rev=7c072e8ce2137bcd3f74143bd044ee8569207009#7c072e8ce2137bcd3f74143bd044ee8569207009"
 dependencies = [
  "bytemuck",
  "foldhash",
@@ -126,7 +196,7 @@ dependencies = [
 [[package]]
 name = "mln-rs-wire-derive"
 version = "0.0.26"
-source = "git+https://github.com/maplibre/mln-rs?rev=ed7821d6aedd9a5d7c55effb317f0b1966f77991#ed7821d6aedd9a5d7c55effb317f0b1966f77991"
+source = "git+https://github.com/maplibre/mln-rs?rev=7c072e8ce2137bcd3f74143bd044ee8569207009#7c072e8ce2137bcd3f74143bd044ee8569207009"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
