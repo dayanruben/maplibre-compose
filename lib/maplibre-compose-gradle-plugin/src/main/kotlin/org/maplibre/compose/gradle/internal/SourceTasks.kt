@@ -30,6 +30,10 @@ internal abstract class PluginSourceTask : DefaultTask() {
 
   @get:Input abstract val entrySymbol: Property<String>
 
+  @get:Input abstract val publicApi: Property<Boolean>
+
+  @get:Input abstract val optInAnnotations: SetProperty<String>
+
   @get:Internal
   protected val spec: PluginSourceSpec
     get() =
@@ -38,6 +42,8 @@ internal abstract class PluginSourceTask : DefaultTask() {
         propertyName = propertyName.get(),
         libraryName = libraryName.get(),
         entrySymbol = entrySymbol.get(),
+        publicApi = publicApi.get(),
+        optInAnnotations = optInAnnotations.get(),
       )
 }
 
@@ -88,7 +94,7 @@ internal abstract class GeneratePluginCinteropTask : PluginSourceTask() {
   }
 }
 
-/** Generates a composable and its builder for each layer type the plugin crate registers. */
+/** Generates a composable and its builder for each layer type the plugin registers. */
 @CacheableTask
 internal abstract class GenerateLayerSourceTask : DefaultTask() {
   @get:Input abstract val generate: Property<Boolean>
@@ -99,6 +105,10 @@ internal abstract class GenerateLayerSourceTask : DefaultTask() {
   abstract val schemaFile: RegularFileProperty
 
   @get:Input abstract val packageName: Property<String>
+
+  @get:Input abstract val publicApi: Property<Boolean>
+
+  @get:Input abstract val optInAnnotations: SetProperty<String>
 
   @get:Input abstract val dpProperties: SetProperty<String>
 
@@ -127,7 +137,13 @@ internal abstract class GenerateLayerSourceTask : DefaultTask() {
     for (layer in layers) {
       val source =
         try {
-          layerSource(packageName.get(), layer, dp)
+          layerSource(
+            packageName.get(),
+            layer,
+            dp,
+            publicApi = publicApi.get(),
+            optInAnnotations = optInAnnotations.get(),
+          )
         } catch (error: IllegalArgumentException) {
           throw GradleException(error.message.orEmpty(), error)
         }

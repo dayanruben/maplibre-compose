@@ -57,6 +57,7 @@ include(
   ":demo-app:macos",
   ":lib",
   ":lib:maplibre-compose",
+  ":lib:maplibre-compose-extra-plugins",
   ":lib:maplibre-compose-material3",
   ":lib:maplibre-compose-nucleus",
   ":lib:maplibre-compose-gradle-plugin",
@@ -68,5 +69,6 @@ include(
   ":lib:maplibre-compose-runtime-macos-arm64",
   ":lib:maplibre-compose-runtime-windows-x64",
   ":lib:maplibre-compose-runtime-windows-arm64",
+  ":tools:capture",
   ":tools:code-metrics",
 )

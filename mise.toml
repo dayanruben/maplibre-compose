@@ -37,6 +37,7 @@ shell = "bash -e -c"
 [vars]
 android_cmdline_tools_version = "24.0"
 android_api_level = "36"
+binaryen_version = "133"
 dprint_version = "0.66.3"
 go_version = "1.27.5"
 hk_version = "2.16.0"
@@ -71,6 +72,10 @@ xcodes_version = "2.2.1"
 "core:node" = "{{vars.node_version}}"
 "aqua:pnpm/pnpm" = "{{vars.pnpm_version}}"
 "npm:playwright" = "{{vars.playwright_version}}"
+
+# wasm-opt shrinks the map plugins' WebAssembly modules. Uses the github backend
+# rather than aqua because aqua's registry omits Binaryen's linux-arm64 asset.
+"github:WebAssembly/binaryen" = { version = "{{vars.binaryen_version}}", version_prefix = "version_", bin_path = "binaryen-version_{{vars.binaryen_version}}/bin" }
 
 # Runs the Python file tasks under .mise/tasks/.
 "core:python" = "{{vars.python_version}}"
@@ -574,12 +579,12 @@ task=run
 [tasks."publish:snapshot"]
 description = "Publish a snapshot build to Maven Central."
 depends = ["android-sdk-packages"]
-run = ".mise/bin/gradle-with-version snapshot publishToMavenCentral -Pmaplibre.locationPuck.requireAllDesktopTargets=true"
+run = ".mise/bin/gradle-with-version snapshot publishToMavenCentral -Pmaplibre.locationPuck.requireAllDesktopTargets=true -Pmaplibre.extraPlugins.requireAllDesktopTargets=true"
 
 [tasks."publish:release"]
 description = "Publish and release the current tag to Maven Central."
 depends = ["android-sdk-packages"]
-run = ".mise/bin/gradle-with-version release publishAndReleaseToMavenCentral -Pmaplibre.locationPuck.requireAllDesktopTargets=true --no-configuration-cache"
+run = ".mise/bin/gradle-with-version release publishAndReleaseToMavenCentral -Pmaplibre.locationPuck.requireAllDesktopTargets=true -Pmaplibre.extraPlugins.requireAllDesktopTargets=true --no-configuration-cache"
 
 [tasks.version]
 description = "Print the version properties this checkout builds with."
@@ -659,6 +664,14 @@ run = "./gradlew :benchmarks:core:jvmTest"
 
 [tasks."benchmark:test"]
 run = "python -m unittest discover -s benchmarks"
+
+[tasks."capture:build"]
+description = "Build the offline map capture tool and write its classpath launcher."
+run = "./gradlew -q :tools:capture:writeLauncher"
+
+[tasks."capture:test"]
+description = "Run the offline map capture tool's unit tests."
+run = "./gradlew :tools:capture:test"
 
 [tasks."metrics:build"]
 description = "Install the code metrics tool into tools/code-metrics/build/install."

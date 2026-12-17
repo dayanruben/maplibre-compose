@@ -9,9 +9,9 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.provider.SetProperty
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import org.gradle.api.tasks.Input
@@ -25,6 +25,8 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import org.gradle.work.DisableCachingByDefault
+import org.maplibre.compose.gradle.AndroidAbi
+import org.maplibre.compose.gradle.DesktopTarget
 
 /**
  * Lets one Cargo build run at a time. Builds of one crate share a target directory, which Cargo
@@ -41,30 +43,73 @@ private fun hostLibraryFileName(libraryName: String, rustTarget: String): String
     else -> "lib$libraryName.so"
   }
 
+/** The subdirectory Cargo writes outputs to under `<target-dir>/<rust-target>/` for [profile]. */
+internal fun cargoProfileDirectory(profile: String): String =
+  when (profile) {
+    "dev",
+    "test" -> "debug"
+    else -> profile
+  }
+
+/** The environment variable that overrides `panic` for Cargo [profile]. */
+internal fun cargoProfilePanicVariable(profile: String): String =
+  "CARGO_PROFILE_${profile.uppercase().replace('-', '_')}_PANIC"
+
 /**
- * The Cargo executable: `$CARGO`, the first `cargo` on the `PATH`, or else rustup's and Homebrew's
- * install locations, which a Gradle daemon started from an IDE often doesn't have on its `PATH`.
+ * An executable named [name]: the path in the environment variable [variable], or the first [name]
+ * on the `PATH`, or else one in [wellKnownDirectories], which a Gradle daemon started from an IDE
+ * often doesn't have on its `PATH`. Fails with [missing] when none exists.
  */
-internal fun cargoExecutable(): String {
-  System.getenv("CARGO")
+private fun findExecutable(
+  name: String,
+  variable: String,
+  wellKnownDirectories: List<String>,
+  missing: String,
+): String {
+  System.getenv(variable)
     ?.takeIf { File(it).canExecute() }
     ?.let {
       return it
     }
-  val binaryName = if (isWindows()) "cargo.exe" else "cargo"
-  val onPath =
-    System.getenv("PATH").orEmpty().split(File.pathSeparatorChar).filter(String::isNotBlank).map {
-      File(it, binaryName)
-    }
-  val home = System.getProperty("user.home")
-  val wellKnown =
-    listOf("$home/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin").map { File(it, binaryName) }
-  return (onPath + wellKnown).firstOrNull { it.isFile && it.canExecute() }?.absolutePath
-    ?: throw GradleException(
+  val binaryName = if (isWindows()) "$name.exe" else name
+  val directories =
+    System.getenv("PATH").orEmpty().split(File.pathSeparatorChar).filter(String::isNotBlank) +
+      wellKnownDirectories
+  return directories
+    .map { File(it, binaryName) }
+    .firstOrNull { it.isFile && it.canExecute() }
+    ?.absolutePath ?: throw GradleException(missing)
+}
+
+/** The Cargo executable: `$CARGO`, or `cargo` on the `PATH` or in rustup's or Homebrew's bin. */
+internal fun cargoExecutable(): String =
+  findExecutable(
+    name = "cargo",
+    variable = "CARGO",
+    wellKnownDirectories =
+      listOf(
+        "${System.getProperty("user.home")}/.cargo/bin",
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+      ),
+    missing =
       "Cargo was not found. Building a map plugin needs a Rust toolchain; install one from " +
         "https://rustup.rs, or set the CARGO environment variable to the cargo executable.",
-    )
-}
+  )
+
+/**
+ * Binaryen's `wasm-opt` executable: `$WASM_OPT`, or `wasm-opt` on the `PATH` or in Homebrew's bin.
+ */
+internal fun wasmOptExecutable(): String =
+  findExecutable(
+    name = "wasm-opt",
+    variable = "WASM_OPT",
+    wellKnownDirectories = listOf("/opt/homebrew/bin", "/usr/local/bin"),
+    missing =
+      "wasm-opt was not found. Building a map plugin for the browser needs Binaryen's wasm-opt; " +
+        "install it from https://github.com/WebAssembly/binaryen, or set the WASM_OPT " +
+        "environment variable to the wasm-opt executable.",
+  )
 
 /** The `rustc` executable alongside [cargoExecutable]. */
 internal fun rustcExecutable(): String {
@@ -91,6 +136,10 @@ internal abstract class CheckPluginCrateTask : DefaultTask() {
 
   @get:Input abstract val locked: Property<Boolean>
 
+  @get:Input abstract val features: SetProperty<String>
+
+  @get:Input abstract val noDefaultFeatures: Property<Boolean>
+
   @get:Input abstract val expectedRevision: Property<String>
 
   @get:Input abstract val checkRevision: Property<Boolean>
@@ -113,15 +162,18 @@ internal abstract class CheckPluginCrateTask : DefaultTask() {
       if (!manifest.isFile) {
         throw GradleException(
           "No map plugin crate at '${crate.path}': it has no Cargo.toml. Create the crate, or " +
-            "set crateDirectory in mapPlugin { }.",
+            "set cargo { crateDirectory = ... } in mapPlugin { }.",
         )
       }
+      val selectedFeatures = features.get().sorted()
       val output = ByteArrayOutputStream()
       execOperations.exec {
         workingDir(crate)
         executable(cargoExecutable())
         args("metadata", "--format-version", "1", "--manifest-path", manifest.absolutePath)
         if (locked.get()) args("--locked")
+        if (noDefaultFeatures.get()) args("--no-default-features")
+        if (selectedFeatures.isNotEmpty()) args("--features", selectedFeatures.joinToString(","))
         environment(cargoEnvironment.get())
         standardOutput = output
       }
@@ -151,6 +203,14 @@ internal abstract class CargoBuildTask : DefaultTask() {
 
   @get:Input abstract val locked: Property<Boolean>
 
+  @get:Input abstract val buildStd: Property<Boolean>
+
+  @get:Input abstract val profile: Property<String>
+
+  @get:Input abstract val features: SetProperty<String>
+
+  @get:Input abstract val noDefaultFeatures: Property<Boolean>
+
   @get:Input abstract val cargoEnvironment: MapProperty<String, String>
 
   @get:Internal abstract val cargoBuildService: Property<CargoBuildService>
@@ -175,24 +235,42 @@ internal abstract class CargoBuildTask : DefaultTask() {
     if (!manifest.isFile) {
       throw GradleException(
         "No map plugin crate at '${crate.path}': it has no Cargo.toml. Create the crate, or set " +
-          "crateDirectory in mapPlugin { }.",
+          "cargo { crateDirectory = ... } in mapPlugin { }.",
       )
     }
+    val selectedProfile = profile.get()
     val targetDirectory = cargoTargetDirectory.get().asFile
     val cargo = cargoExecutable()
+    val selectedFeatures = features.get().sorted()
     execOperations.exec {
       workingDir(crate)
       executable(cargo)
-      args("rustc", "--lib", "--crate-type", crateType, "--release", "--target", rustTarget)
+      args(
+        "rustc",
+        "--lib",
+        "--crate-type",
+        crateType,
+        "--profile",
+        selectedProfile,
+        "--target",
+        rustTarget,
+      )
       args("--manifest-path", manifest.absolutePath, "--target-dir", targetDirectory.absolutePath)
       if (locked.get()) args("--locked")
+      if (noDefaultFeatures.get()) args("--no-default-features")
+      if (selectedFeatures.isNotEmpty()) args("--features", selectedFeatures.joinToString(","))
+      if (buildStd.get()) {
+        // Rebuilds the standard library without its unwinding and backtrace code, which the
+        // prebuilt one links in even when the plugin aborts on panic.
+        args("-Zbuild-std=std,panic_abort", "-Zbuild-std-features=optimize_for_size")
+      }
       // A plugin can't unwind into the map engine, and the Apple packaging removes the unwind
       // tables. Set here so the crate's own profile can't turn unwinding back on.
-      environment("CARGO_PROFILE_RELEASE_PANIC", "abort")
+      environment(cargoProfilePanicVariable(selectedProfile), "abort")
       environment(cargoEnvironment.get())
       environment(environment)
     }
-    return targetDirectory.resolve("$rustTarget/release")
+    return targetDirectory.resolve("$rustTarget/${cargoProfileDirectory(selectedProfile)}")
   }
 
   protected fun builtFile(directory: File, fileName: String): File {
@@ -212,8 +290,7 @@ internal abstract class CargoBuildTask : DefaultTask() {
   because = "Cargo performs incremental builds and resolves dependencies outside Gradle inputs.",
 )
 internal abstract class BuildDesktopPluginTask : CargoBuildTask() {
-  /** Platform ids, such as `macos-arm64`. */
-  @get:Input abstract val platforms: ListProperty<String>
+  @get:Input abstract val platforms: SetProperty<DesktopTarget>
 
   @get:InputDirectory
   @get:Optional
@@ -229,7 +306,7 @@ internal abstract class BuildDesktopPluginTask : CargoBuildTask() {
     val output = outputDirectory.get().asFile
     output.deleteRecursively()
     val prebuilt = prebuiltDirectory.orNull?.asFile
-    for (platform in platforms.get().map(DesktopPlatform::of)) {
+    for (platform in platforms.get().sortedBy { it.id }) {
       val fileName = platform.libraryFileName(libraryName.get())
       val library =
         if (prebuilt != null) {
@@ -251,8 +328,7 @@ internal abstract class BuildDesktopPluginTask : CargoBuildTask() {
   because = "Cargo performs incremental builds and resolves dependencies outside Gradle inputs.",
 )
 internal abstract class BuildAndroidPluginTask : CargoBuildTask() {
-  /** ABI ids, such as `arm64-v8a`. */
-  @get:Input abstract val abis: ListProperty<String>
+  @get:Input abstract val abis: SetProperty<AndroidAbi>
 
   @get:Input abstract val minSdk: Property<Int>
 
@@ -269,7 +345,7 @@ internal abstract class BuildAndroidPluginTask : CargoBuildTask() {
     val clangDirectory = ndkClangDirectory(findNdk())
     val script = if (isWindows()) ".cmd" else ""
     val fileName = "lib${libraryName.get()}.so"
-    for (abi in abis.get().map(AndroidAbi::of)) {
+    for (abi in abis.get().sortedBy { it.id }) {
       val linker = clangDirectory.resolve("${abi.clangPrefix}${minSdk.get()}-clang$script")
       if (!linker.isFile) {
         throw GradleException("The Android NDK has no linker at '${linker.path}'.")
@@ -404,7 +480,7 @@ internal abstract class BuildApplePluginTask : CargoBuildTask() {
   }
 }
 
-/** Builds the plugin as a standalone WebAssembly module. */
+/** Builds the plugin as a standalone WebAssembly module and shrinks it with `wasm-opt`. */
 @DisableCachingByDefault(
   because = "Cargo performs incremental builds and resolves dependencies outside Gradle inputs.",
 )
@@ -414,7 +490,18 @@ internal abstract class BuildWasmPluginTask : CargoBuildTask() {
   @TaskAction
   fun build() {
     val built = builtFile(cargoBuild(WasmRustTarget, "cdylib"), "${libraryName.get()}.wasm")
-    built.copyTo(wasmFile.get().asFile, overwrite = true)
+    val output = wasmFile.get().asFile
+    // The flags of mln-rs's own browser build. wasm-opt reads the features it may use from the
+    // module's target_features section, then strips it. The module owns its memory, which starts
+    // zero-filled, and Rust's stack grows down toward address 0, which leaves the lowest kilobyte
+    // unused.
+    execOperations.exec {
+      executable(wasmOptExecutable())
+      args("-Oz", "--converge", "--one-caller-inline-max-function-size=20")
+      args("--zero-filled-memory", "--low-memory-unused", "--reorder-functions-by-name")
+      args("--strip-debug", "--strip-producers", "--strip-target-features")
+      args(built.absolutePath, "-o", output.absolutePath)
+    }
   }
 }
 

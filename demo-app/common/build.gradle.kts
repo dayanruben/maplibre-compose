@@ -14,10 +14,12 @@ plugins {
 maplibreCompose {
   mapPlugin {
     packageName = "org.maplibre.compose.demoapp.plugin"
-    // Mise's sccache shim rejects the tool configuration inside Cargo's Git checkouts.
-    cargoEnvironment.put("RUSTC_WRAPPER", "")
+    cargo {
+      // Mise's sccache shim rejects the tool configuration inside Cargo's Git checkouts.
+      environment.put("RUSTC_WRAPPER", "")
+    }
     android { ndkVersion = libs.versions.android.ndk }
-    layers {}
+    generateLayers()
   }
 }
 
@@ -103,6 +105,7 @@ kotlin {
       implementation(libs.spatialk.turf)
 
       api(project(":lib:maplibre-compose"))
+      api(project(":lib:maplibre-compose-extra-plugins"))
       api(project(":lib:location"))
       implementation(project(":lib:maplibre-compose-material3"))
     }
