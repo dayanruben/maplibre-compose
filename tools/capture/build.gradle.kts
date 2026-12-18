@@ -10,9 +10,30 @@ plugins {
 
 val desktopHostPlatform = DesktopHostPlatform.current()
 
+maplibreCompose {
+  mapPlugin {
+    packageName = "org.maplibre.compose.capture.plugin"
+    cargo {
+      crateDirectory = rootProject.layout.projectDirectory.dir("demo-app/common/plugin")
+      // Mise's sccache shim rejects the tool configuration inside Cargo's Git checkouts.
+      environment.put("RUSTC_WRAPPER", "")
+    }
+    generateLayers()
+  }
+}
+
 kotlin {
   jvmToolchain(libs.versions.java.toolchain.get().toInt())
   compilerOptions { jvmTarget = project.getDesktopJvmTarget() }
+}
+
+// The release reel draws the demo's ferry model.
+tasks.processResources {
+  from(
+    rootProject.layout.projectDirectory.file(
+      "demo-app/common/src/commonMain/composeResources/files/wsf-ferry.glb",
+    ),
+  )
 }
 
 dependencies {

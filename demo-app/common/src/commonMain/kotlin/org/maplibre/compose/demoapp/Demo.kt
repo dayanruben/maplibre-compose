@@ -18,6 +18,7 @@ import org.maplibre.compose.demoapp.demos.Terrain3dDemo
 import org.maplibre.compose.demoapp.demos.TransitNetworkDemo
 import org.maplibre.compose.demoapp.demos.editablemarkers.EditableMarkersDemo
 import org.maplibre.compose.demoapp.demos.featureediting.FeatureEditingDemo
+import org.maplibre.compose.demoapp.demos.imageeffects.ImageEffectsDemo
 import org.maplibre.compose.demoapp.demos.landmarks.LandmarksDemo
 import org.maplibre.compose.demoapp.demos.roofeditor.RoofEditorDemo
 import org.maplibre.compose.demoapp.demos.snapshotter.MapSnapshotterDemo
@@ -110,8 +111,12 @@ interface Demo {
 
 /** The camera movement that occurs when a demo is selected or its pointer pin is pressed. */
 sealed interface DemoDestination {
-  /** Fits a geographic region inside the camera viewport. */
-  data class FitBounds(val bounds: BoundingBox) : DemoDestination
+  /** Fits a geographic region inside the camera viewport, seen at [bearing] and [pitch]. */
+  data class FitBounds(
+    val bounds: BoundingBox,
+    val bearing: Double = 0.0,
+    val pitch: Double = 0.0,
+  ) : DemoDestination
 
   /** Moves to a complete camera position without deriving a zoom level from geographic bounds. */
   data class ExactCamera(val position: CameraPosition) : DemoDestination
@@ -137,6 +142,7 @@ val allDemos: List<Demo> =
   listOf(
     LandmarksDemo,
     IridescentGlobeDemo,
+    ImageEffectsDemo,
     Terrain3dDemo,
     RoofEditorDemo,
     Manhattan3dDemo,
