@@ -9,6 +9,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.view.AttachedSurfaceControl
 import android.view.Choreographer
+import android.view.Surface
 import android.view.SurfaceControl
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -42,10 +43,10 @@ import org.maplibre.nativeffi.setSurfaceBuffer
 import org.maplibre.nativeffi.supportsAndroidSurfaceBufferRelease
 
 /**
- * An Android API 34+ map surface that renders into a 4-slot exported [HardwareBuffer] ring paced
- * natively by `AChoreographer`, hands buffers to SurfaceFlinger with raw `SYNC_FD` fences through a
- * child [SurfaceControl], and coordinates buffer presentation atomically with Compose overlay
- * placement whenever Compose redraws.
+ * An Android API 34+ map surface that renders into an exported [HardwareBuffer] ring paced natively
+ * by `AChoreographer`, hands buffers to SurfaceFlinger with raw `SYNC_FD` fences through a child
+ * [SurfaceControl], and coordinates buffer presentation atomically with Compose overlay placement
+ * whenever Compose redraws.
  *
  * The host [SurfaceView] supplies the framework's window hole-punch (`Canvas.punchHole`),
  * behind-window z-order, clipping, and parent [SurfaceControl] without dequeuing buffers from its
@@ -55,19 +56,20 @@ import org.maplibre.nativeffi.supportsAndroidSurfaceBufferRelease
 @Composable
 internal fun AndroidSurfaceControlSurface(
   renderer: MapRenderer,
-  backend: MapRenderBackend,
+  selection: AndroidBackendSelection,
   maximumFps: Int?,
+  preferredFps: Float?,
   presentWindow: Boolean,
   hasActiveOverlays: () -> Boolean,
   onFailure: (Throwable) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val density = LocalDensity.current.density.toDouble()
-  key(renderer, backend) {
+  key(renderer, selection) {
     val controller = remember {
       AndroidSurfaceControlController(
         renderer = renderer,
-        backend = backend,
+        selection = selection,
         maximumFps = maximumFps,
         hasActiveOverlays = hasActiveOverlays,
         onFailure = onFailure,
@@ -76,6 +78,7 @@ internal fun AndroidSurfaceControlSurface(
 
     SideEffect {
       controller.setMaximumFps(maximumFps)
+      controller.setPreferredFps(preferredFps)
       controller.setDensity(density)
       controller.setPresentWindow(presentWindow)
     }
@@ -123,9 +126,8 @@ internal fun AndroidSurfaceControlSurface(
 }
 
 /**
- * Drives a natively paced 4-slot [ExportedRingTarget] off the Android main thread and presents
- * acquired `AHardwareBuffer` frames on a child [SurfaceControl] with strict `SYNC_FD`
- * synchronization.
+ * Drives a natively paced [ExportedRingTarget] off the Android main thread and presents acquired
+ * `AHardwareBuffer` frames on a child [SurfaceControl] with strict `SYNC_FD` synchronization.
  *
  * Threading:
  * - Target lifecycle (`attach`, `resize`, `releaseTarget`, `detach`), `setFramePacing`, and
@@ -140,7 +142,7 @@ internal fun AndroidSurfaceControlSurface(
 @RequiresApi(34)
 internal class AndroidSurfaceControlController(
   renderer: MapRenderer,
-  private val backend: MapRenderBackend,
+  private val selection: AndroidBackendSelection,
   maximumFps: Int?,
   private val hasActiveOverlays: () -> Boolean,
   private val onFailure: (Throwable) -> Unit,
@@ -159,7 +161,7 @@ internal class AndroidSurfaceControlController(
     get() = GpuSyncKindFlag.SYNC_FD
 
   private val usePerBufferRelease = supportsAndroidSurfaceBufferRelease()
-  private val device = AndroidMapDevice(backend)
+  private val device = AndroidMapDevice(selection.backend)
   private val mainHandler = Handler(Looper.getMainLooper())
   private val mainChoreographer = Choreographer.getInstance()
   private val renderThread = HandlerThread("MapLibre-SurfaceControl").apply { start() }
@@ -187,6 +189,7 @@ internal class AndroidSurfaceControlController(
   private var pendingCommit: PendingFrame? = null
 
   // Main-thread UI state.
+  private var preferredFps: Float? = null
   private var view: SurfaceView? = null
   private var density: Double = 1.0
   private var presentWindow: Boolean = true
@@ -212,7 +215,8 @@ internal class AndroidSurfaceControlController(
     val currentView = view ?: return@OnPreDrawListener true
     if (!presentWindow || !currentView.isAttachedToWindow) return@OnPreDrawListener true
     if (hasPendingCommit() || geometryDirty) {
-      commitPending(currentView, onDraw = true)
+      // Pre-draw can run without a window draw. Only overlays need to wait for that draw.
+      commitPending(currentView, onDraw = hasActiveOverlays())
     }
     true
   }
@@ -230,6 +234,18 @@ internal class AndroidSurfaceControlController(
     if (!presentWindow || !currentView.isAttachedToWindow) return@Runnable
     if (hasPendingCommit() || geometryDirty) {
       commitPending(currentView, onDraw = false)
+    }
+  }
+
+  fun setPreferredFps(fps: Float?) {
+    if (preferredFps == fps) return
+    preferredFps = fps
+    synchronized(layerLock) { layer?.setFrameRate(fps ?: 0f) }
+  }
+
+  private fun SurfaceControl.setFrameRate(fps: Float) {
+    SurfaceControl.Transaction().use {
+      it.setFrameRate(this, fps, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT).apply()
     }
   }
 
@@ -321,10 +337,11 @@ internal class AndroidSurfaceControlController(
     ExportedRingTarget(
       device = device,
       exportKinds = GpuExportKindFlag.ANDROID_HARDWARE_BUFFER,
-      // One scanning out, one queued in SurfaceFlinger, one staged for pickup, one rendering.
+      // While SurfaceFlinger displays one buffer and queues another, the UI can hold both a
+      // pending draw and the next frame for pickup. Leave one slot for the renderer.
       textureCount = RingDepth,
       androidHardwareBufferUsage = HardwareBuffer.USAGE_COMPOSER_OVERLAY.toULong(),
-      backend = backend,
+      backend = selection.backend,
       extent = extent,
       generation = generation,
     )
@@ -382,6 +399,7 @@ internal class AndroidSurfaceControlController(
     releaseFailure?.let { MapLog.e(it) { "Failed to release the Android SurfaceControl surface" } }
     mainHandler.post {
       clearWindowPresentation()
+      if (releaseFailure == null && selection.fallBackAfterLoss(error)) return@post
       // Do not close the renderer: AndroidMapSurface falls back to direct SurfaceView on it.
       onFailure(IllegalStateException(message, error))
     }
@@ -685,7 +703,10 @@ internal class AndroidSurfaceControlController(
         .setParent(parentControl)
         .setFormat(PixelFormat.RGBA_8888)
         .build()
-        .also { layer = it }
+        .also { child ->
+          layer = child
+          preferredFps?.let { child.setFrameRate(it) }
+        }
   }
 
   private fun clearWindowPresentation() {
@@ -750,7 +771,7 @@ internal class AndroidSurfaceControlController(
     }
 
   private companion object {
-    const val RingDepth = 4u
+    const val RingDepth = 5u
     val CpuComplete = GpuSync(GpuSyncKind.CPU_COMPLETE)
     val DirectExecutor = Executor { it.run() }
   }

@@ -1,5 +1,6 @@
 package org.maplibre.compose.map.internal
 
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
@@ -21,7 +22,7 @@ import org.maplibre.compose.logging.internal.MapLog
  */
 internal class AndroidSurfaceController(
   renderer: MapRenderer,
-  private val backend: MapRenderBackend,
+  private val selection: AndroidBackendSelection,
   maximumFps: Int? = null,
   private val onFailure: (Throwable) -> Unit = {},
 ) : SurfaceController<Surface>(renderer, "Android", maximumFps), AutoCloseable {
@@ -30,8 +31,23 @@ internal class AndroidSurfaceController(
 
   private val main = Handler(Looper.getMainLooper())
 
+  private var preferredFps: Float? = null
+
+  fun setPreferredFps(fps: Float?) {
+    if (preferredFps == fps) return
+    preferredFps = fps
+    if (Build.VERSION.SDK_INT >= 30) {
+      surface?.setFrameRate(fps ?: 0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+    }
+  }
+
   fun surfaceCreated(surface: Surface, width: Int, height: Int, scaleFactor: Double) {
-    onMain { attachSurface(MapExtent.fromPhysical(width, height, scaleFactor), surface) }
+    onMain {
+      if (Build.VERSION.SDK_INT >= 30) {
+        preferredFps?.let { surface.setFrameRate(it, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
+      }
+      attachSurface(MapExtent.fromPhysical(width, height, scaleFactor), surface)
+    }
   }
 
   fun surfaceChanged(width: Int, height: Int, scaleFactor: Double) {
@@ -75,9 +91,10 @@ internal class AndroidSurfaceController(
   override fun <T> runAndWait(action: () -> T): T = postToMain(action).get()
 
   override fun renderTarget(surface: Surface, extent: MapExtent, generation: Long) =
-    AndroidSurfaceTarget(surface, backend, extent, generation)
+    AndroidSurfaceTarget(surface, selection.backend, extent, generation)
 
   override fun onTerminalFailure(message: String, error: Throwable, releaseFailure: Throwable?) {
+    if (releaseFailure == null && selection.fallBackAfterLoss(error)) return
     releaseFailure?.let { MapLog.e(it) { "Failed to release the Android map surface" } }
     val _ = runCatching {
       renderer.close()
